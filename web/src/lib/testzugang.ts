@@ -14,7 +14,7 @@ import { testerUploadVerzeichnis } from "@/lib/uploads";
 // Entfernen löscht Schema und Ordner komplett.
 
 export const MAX_TESTZUGAENGE = 5;
-export const PASSWORT_MINDESTLAENGE = 8;
+export { PASSWORT_MINDESTLAENGE } from "@/lib/passwort-regeln";
 
 const execFileAsync = promisify(execFile);
 

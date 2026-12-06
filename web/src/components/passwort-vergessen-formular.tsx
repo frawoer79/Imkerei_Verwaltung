@@ -5,11 +5,14 @@ import { useActionState } from "react";
 import { Button, Input, Label } from "@/components/ui";
 import { IconLogo } from "@/components/icons";
 import {
+  helferEmailBestaetigen,
+  type EmailBestaetigenState,
   passwortPerLinkSetzen,
   passwortVergessenAnfordern,
-  type PasswortAendernState,
   type PasswortVergessenState,
 } from "@/lib/nutzer-actions";
+import type { PasswortAendernState } from "@/lib/passwort-actions";
+import { PASSWORT_HINWEIS } from "@/lib/passwort-regeln";
 
 function Rahmen({ titel, text, children }: { titel: string; text: string; children: React.ReactNode }) {
   return (
@@ -49,7 +52,7 @@ export function PasswortVergessenFormular({ gueltigMinuten }: { gueltigMinuten: 
     return (
       <Rahmen
         titel="Schau in dein Postfach"
-        text={`Ist für diesen Namen eine E-Mail-Adresse hinterlegt, kommt gleich ein Link. Er gilt ${gueltigMinuten} Minuten. Keine Mail? Dann hilft dir der Admin weiter.`}
+        text={`Ist für diesen Namen eine E-Mail-Adresse hinterlegt, kommt gleich ein Link. Er gilt ${gueltigMinuten} Minuten. Keine Mail? Schau auch im Spam-Ordner. Sonst setzt der Admin dein Passwort zurück.`}
       >
         {zurAnmeldung}
       </Rahmen>
@@ -59,7 +62,7 @@ export function PasswortVergessenFormular({ gueltigMinuten }: { gueltigMinuten: 
   return (
     <Rahmen
       titel="Passwort vergessen"
-      text="Gib deinen Benutzernamen ein. Du bekommst einen Link an deine hinterlegte E-Mail-Adresse."
+      text="Gib deinen Benutzernamen ein. Ist bei deinem Zugang eine E-Mail-Adresse hinterlegt, bekommst du dorthin einen Link."
     >
       <form action={absenden} className="flex flex-col gap-4">
         <Fehler text={zustand.error} />
@@ -99,7 +102,7 @@ export function PasswortPerLinkFormular({
         <div>
           <Label htmlFor="passwort">Neues Passwort</Label>
           <Input id="passwort" name="passwort" type="password" autoComplete="new-password" required minLength={mindestlaenge} />
-          <p className="mt-1 text-xs text-muted">Mindestens {mindestlaenge} Zeichen.</p>
+          <p className="mt-1 text-xs text-muted">{PASSWORT_HINWEIS}</p>
         </div>
         <div>
           <Label htmlFor="passwortWiederholung">Neues Passwort wiederholen</Label>
@@ -120,7 +123,17 @@ export function PasswortPerLinkFormular({
   );
 }
 
-export function LinkUngueltig() {
+export function LinkUngueltig({ bestaetigung = false }: { bestaetigung?: boolean }) {
+  if (bestaetigung) {
+    return (
+      <Rahmen
+        titel="Link nicht gültig"
+        text="Der Link ist abgelaufen oder wurde schon benutzt. Einen neuen schickt dir der Admin unter Einstellungen → Helfer."
+      >
+        {zurAnmeldung}
+      </Rahmen>
+    );
+  }
   return (
     <Rahmen
       titel="Link nicht gültig"
@@ -129,6 +142,35 @@ export function LinkUngueltig() {
       <Link href="/passwort-vergessen" className="text-center text-sm font-medium text-accent hover:underline">
         Neuen Link anfordern
       </Link>
+      {zurAnmeldung}
+    </Rahmen>
+  );
+}
+
+// Link aus der Bestätigungsmail für die Adresse eines Helfers. Bestätigt erst
+// per Knopf, nicht schon beim Öffnen: manche Mailprogramme öffnen Links
+// vorab zur Prüfung.
+export function EmailBestaetigenFormular({ token, name, email }: { token: string; name: string; email: string }) {
+  const [zustand, absenden, sendetGerade] = useActionState<EmailBestaetigenState, FormData>(
+    () => helferEmailBestaetigen(token),
+    { error: null },
+  );
+
+  if (zustand.bestaetigt) {
+    return (
+      <Rahmen titel="Adresse bestätigt" text={`Danke, ${name}. Bei „Passwort vergessen“ kommt der Link jetzt an ${email}.`}>
+        {zurAnmeldung}
+      </Rahmen>
+    );
+  }
+  return (
+    <Rahmen titel="E-Mail bestätigen" text={`${name}, ist ${email} deine Adresse? Dann bestätige sie hier.`}>
+      <form action={absenden} className="flex flex-col gap-4">
+        <Fehler text={zustand.error} />
+        <Button type="submit" disabled={sendetGerade}>
+          {sendetGerade ? "Wird bestätigt …" : "Adresse bestätigen"}
+        </Button>
+      </form>
       {zurAnmeldung}
     </Rahmen>
   );

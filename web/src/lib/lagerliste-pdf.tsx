@@ -1,3 +1,4 @@
+import { eimerBezeichnung } from "@/lib/eimer-kennung-text";
 import { Document, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import type { ReactNode } from "react";
 import { datumAnzeige, mengeAnzeige } from "@/lib/behandlung";
@@ -372,7 +373,7 @@ function ErzeugnisDokument({ liste, erstelltAm }: { liste: ErzeugnisListe; erste
                   zellen: [
                     "",
                     "",
-                    `Nr. ${eimer.nummer} · eingelagert ${eimer.eingelagertAm.toLocaleDateString("de-DE")}${
+                    `${eimerBezeichnung(eimer)} · eingelagert ${eimer.eingelagertAm.toLocaleDateString("de-DE")}${
                       eimer.gewicht < eimer.eingelagert - 0.0005 ? ` · angebrochen, war ${mengeAnzeige(eimer.eingelagert, erzeugnis.einheit)}` : ""
                     }`,
                     "1",

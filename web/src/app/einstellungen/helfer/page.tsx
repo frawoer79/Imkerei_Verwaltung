@@ -72,7 +72,7 @@ export default async function HelferPage() {
                         : "Noch nicht angemeldet"}
                   </p>
                 </div>
-                <HelferEmail nutzerId={nutzer.id} email={nutzer.email} mailBereit={mailBereit} />
+                <HelferEmail nutzerId={nutzer.id} email={nutzer.email} bestaetigt={nutzer.emailBestaetigtAm !== null} mailBereit={mailBereit} />
                 <div className="flex flex-wrap items-start gap-2">
                   <LoeschenButton
                     action={helferStufeSetzen.bind(null, nutzer.id, nutzer.stufe === "LESEN" ? "SCHREIBEN" : "LESEN")}

@@ -3,14 +3,14 @@ import { Card } from "@/components/ui";
 import { MailEinstellungen } from "@/components/mail-einstellungen";
 import { MailHilfe } from "@/components/mail-hilfe";
 import { mailEinstellungenEntfernen, mailEinstellungenSpeichern } from "@/lib/mail-actions";
-import { mailKonfigLaden } from "@/lib/mail";
+import { mailEinstellungFuerFormular } from "@/lib/mail";
 import { abgeschalteteBereiche } from "@/lib/bereiche";
 import { SeitenNavigation } from "@/components/seiten-navigation";
 
 // Postausgangsserver für den Versand aus Dokumente und für die Velutina-Mails.
 // Sind beide Bereiche ausgeblendet, gibt es die Seite nicht.
 export default async function EmailPage() {
-  const [mailKonfig, aus] = await Promise.all([mailKonfigLaden(), abgeschalteteBereiche()]);
+  const [gespeichert, aus] = await Promise.all([mailEinstellungFuerFormular(), abgeschalteteBereiche()]);
   if (aus.includes("dokumente") && aus.includes("velutina")) notFound();
 
   return (
@@ -30,21 +30,7 @@ export default async function EmailPage() {
 
       <Card>
         <MailEinstellungen
-          gespeichert={
-            mailKonfig
-              ? {
-                  host: mailKonfig.host,
-                  port: mailKonfig.port,
-                  benutzer: mailKonfig.benutzer,
-                  absender: mailKonfig.absender,
-                  passwortGespeichert: mailKonfig.passwort !== null || !mailKonfig.passwortLesbar,
-                  passwortLesbar: mailKonfig.passwortLesbar,
-                  getestetAm: mailKonfig.getestetAm
-                    ? mailKonfig.getestetAm.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Europe/Berlin" })
-                    : null,
-                }
-              : null
-          }
+          gespeichert={gespeichert}
           speichern={mailEinstellungenSpeichern}
           entfernen={mailEinstellungenEntfernen}
         />

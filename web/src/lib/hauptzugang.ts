@@ -58,10 +58,14 @@ export async function istAdminBenutzername(benutzername: string): Promise<boolea
 export async function hauptzugangPruefen(benutzername: string, passwort: string): Promise<boolean> {
   const umgebung = ausUmgebung();
   if (umgebung) {
-    return (
-      zeitkonstantGleich(benutzername, umgebung.benutzername) &&
-      zeitkonstantGleich(passwort, umgebung.passwort)
-    );
+    if (!zeitkonstantGleich(benutzername, umgebung.benutzername)) return false;
+    // Hat der Admin sein Passwort in der App geändert, gilt das neue. Das aus
+    // ANMELDUNG_PASSWORT dann nicht mehr, sonst brächte das Ändern nichts.
+    // Notfall: scripts/hauptzugang-zuruecksetzen.mjs löscht die Zeile, dann
+    // gilt wieder die Umgebungsvariable.
+    const geaendert = await ausDatenbank();
+    if (geaendert?.passwortGeaendertAm) return passwortPasstZuHash(passwort, geaendert.passwortHash);
+    return zeitkonstantGleich(passwort, umgebung.passwort);
   }
   const zugang = await ausDatenbank();
   if (!zugang) return false;
@@ -69,6 +73,37 @@ export async function hauptzugangPruefen(benutzername: string, passwort: string)
     benutzername.trim().toLowerCase() === zugang.benutzername.toLowerCase() &&
     passwortPasstZuHash(passwort, zugang.passwortHash)
   );
+}
+
+// Neues Passwort für den Hauptzugang. Auf einer Instanz mit Zugangsdaten aus
+// den Umgebungsvariablen entsteht dabei die Zeile in der Tabelle erst (mit
+// dem Benutzernamen aus der Umgebung). Sitzungen, die vorher ausgestellt
+// wurden, gelten ab jetzt nicht mehr.
+export async function hauptzugangPasswortSetzen(passwort: string): Promise<void> {
+  const jetzt = new Date();
+  const daten = {
+    passwortHash: passwortHashen(passwort),
+    passwortGeaendertAm: jetzt,
+    sitzungenGueltigAb: jetzt,
+    // Ein offener "Passwort vergessen"-Link gilt danach nicht mehr.
+    resetTokenHash: null,
+    resetGueltigBis: null,
+  };
+  await basisPrisma.hauptzugang.upsert({
+    where: { id: "standard" },
+    create: { id: "standard", benutzername: await hauptBenutzername(), ...daten },
+    update: daten,
+  });
+}
+
+// Gilt eine Admin-Sitzung noch? Nein, wenn sie vor der letzten
+// Passwortänderung ausgestellt wurde (etwa auf einem verlorenen Handy).
+export async function adminSitzungGueltig(ausgestelltAm: number): Promise<boolean> {
+  const zugang = await basisPrisma.hauptzugang.findUnique({
+    where: { id: "standard" },
+    select: { sitzungenGueltigAb: true },
+  });
+  return !zugang?.sitzungenGueltigAb || ausgestelltAm >= zugang.sitzungenGueltigAb.getTime();
 }
 
 // Legt den Hauptzugang an. false, wenn schon einer existiert (zwei Browser

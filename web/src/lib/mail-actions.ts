@@ -3,6 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { DEMO_MAIL_MELDUNG, istDemo } from "@/lib/demo";
 import { prisma } from "@/lib/prisma";
+import { aktuellesKonto } from "@/lib/konto";
+import { bisherigesPasswortPruefen } from "@/lib/passwort-pruefen";
+import { KONTO_EMAIL_PFAD } from "@/lib/konto-email-pflicht";
 import { DOKUMENT_TYP_LABEL, dateigroesseAnzeige, type DokumentTyp } from "@/lib/dokumente-typen";
 import { verschluesseln } from "@/lib/geheim";
 import {
@@ -128,6 +131,15 @@ export async function mailEinstellungenSpeichern(formData: FormData): Promise<Ma
   }
 
   const vorher = await prisma.mailEinstellung.findUnique({ where: { id: "standard" } });
+  // Einen schon eingerichteten Zugang zum Mailserver ändert nur, wer das
+  // eigene Passwort kennt. Sonst könnte jemand an einem offenen Gerät die
+  // Mails (auch "Passwort vergessen") über einen fremden Server leiten.
+  if (vorher) {
+    const konto = await aktuellesKonto();
+    if (!konto) return { ok: false, meldung: "Bitte melde dich neu an." };
+    const passwortFehler = await bisherigesPasswortPruefen(konto, String(formData.get("kontoPasswort") ?? ""));
+    if (passwortFehler) return { ok: false, meldung: passwortFehler };
+  }
   // Ohne Benutzer gibt es auch kein Passwort; sonst das neue, und wenn das
   // Feld leer blieb, das bisher gespeicherte.
   const passwortVerschluesselt = !benutzer
@@ -169,6 +181,7 @@ export async function mailEinstellungenSpeichern(formData: FormData): Promise<Ma
   await prisma.mailEinstellung.update({ where: { id: "standard" }, data: { getestetAm: new Date() } });
   revalidatePath("/einstellungen", "layout");
   revalidatePath("/dokumente");
+  revalidatePath(KONTO_EMAIL_PFAD);
   return { ok: true, meldung: `Gespeichert. Die Testmail an ${ich.adresse} ist raus, der Versand ist eingerichtet.` };
 }
 

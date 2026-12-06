@@ -1,7 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { Button, Card, Input, Label, Textarea } from "@/components/ui";
 import {
-  eimerEinzelnSetzen,
   gebindeAnlegen,
   gebindeLoeschen,
   lagerortLoeschen,
@@ -78,7 +77,6 @@ export default async function LagerEinstellungenPage() {
           gebindeLoeschen={gebindeLoeschen}
           sorteAnlegen={sorteAnlegen}
           sorteLoeschen={sorteLoeschen}
-          eimerEinzelnSetzen={eimerEinzelnSetzen}
           warenwert={warenwert}
           warenwertSetzen={warenwertSetzen}
           preiseSpeichern={warenwertPreiseSpeichern}

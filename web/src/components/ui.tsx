@@ -186,11 +186,15 @@ export function SortierWahl<W extends string>({
   return (
     <div role="radiogroup" aria-label="Sortieren nach" className="flex flex-wrap items-center gap-2">
       <span className="text-sm text-muted">Sortieren nach</span>
-      {optionen.map((option) => (
-        <WahlChip key={option.wert} gruppe={gruppe} aktiv={wert === option.wert} onWahl={() => onWahl(option.wert)}>
-          {option.name}
-        </WahlChip>
-      ))}
+      {/* Die Chips bleiben beisammen: passen sie nicht neben die
+          Beschriftung, rücken sie gemeinsam in die nächste Zeile. */}
+      <div className="flex flex-wrap gap-2">
+        {optionen.map((option) => (
+          <WahlChip key={option.wert} gruppe={gruppe} aktiv={wert === option.wert} onWahl={() => onWahl(option.wert)}>
+            {option.name}
+          </WahlChip>
+        ))}
+      </div>
     </div>
   );
 }

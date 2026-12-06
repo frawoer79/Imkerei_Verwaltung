@@ -4,6 +4,13 @@ import { Button, Card, Input, Label, Select } from "@/components/ui";
 import { BUNDESLAENDER } from "@/lib/bundeslaender";
 import { TelefonFeld } from "@/components/telefon-feld";
 import { MENUE_NAME_STANDARD } from "@/lib/menue-name";
+import { aktuellesKonto } from "@/lib/konto";
+import { istDemo } from "@/lib/demo";
+import { entwicklerSeiten } from "@/lib/hauptzugang";
+import { PasswortAendernFormular } from "@/components/passwort-aendern-formular";
+import { KontoEmailKarte } from "@/components/konto-email-karte";
+import { kontoEmailStand } from "@/lib/konto-email";
+import { helferMailBereit } from "@/lib/helfer-mail";
 
 // Halteranschrift und Betriebsdaten. Stehen bewusst in der Datenbank und nicht
 // im Quelltext: sie gehören in den Kopf jedes Behandlungsnachweises (§ 2
@@ -11,6 +18,10 @@ import { MENUE_NAME_STANDARD } from "@/lib/menue-name";
 // Steht auf /einstellungen/bienenhalter und am PC auch gleich auf /einstellungen.
 export async function BienenhalterInhalt({ kopf }: { kopf?: React.ReactNode }) {
   const betrieb = await prisma.betrieb.findUnique({ where: { id: "standard" } });
+  // Helfer sehen diese Seite nicht (proxy.ts), sie ändern ihr Passwort unter
+  // Einstellungen -> Passwort. In der Demo gibt es kein Passwort.
+  const konto = await aktuellesKonto();
+  const passwortKarte = konto && konto.art !== "nutzer" && !istDemo();
 
   return (
     <div className="flex flex-col gap-6">
@@ -114,6 +125,34 @@ export async function BienenhalterInhalt({ kopf }: { kopf?: React.ReactNode }) {
           </div>
         </form>
       </Card>
+
+      {passwortKarte && (
+        <Card>
+          <h2 className="text-lg font-semibold tracking-tight">Passwort ändern</h2>
+          <p className="mb-4 text-sm text-muted">
+            Angemeldet als {konto.name}. Nach dem Ändern bist du auf deinen anderen Geräten abgemeldet.
+            {konto.art === "admin" && entwicklerSeiten() &&
+              " Das Passwort aus Coolify (ANMELDUNG_PASSWORT) gilt danach nicht mehr."}
+          </p>
+          <PasswortAendernFormular benutzername={konto.name} />
+        </Card>
+      )}
+
+      {passwortKarte && konto.art === "admin" && (
+        <Card>
+          <h2 className="text-lg font-semibold tracking-tight">E-Mail für dein Konto</h2>
+          <p className="mb-4 text-sm text-muted">
+            Dorthin geht der Link, wenn du dein Passwort vergessen hast. Eine neue Adresse gilt erst, wenn du den Code aus
+            der Mail eingibst. Die bisherige bekommt dann einen Hinweis.
+          </p>
+          <KontoEmailKarte
+            stand={await kontoEmailStand()}
+            mailBereit={await helferMailBereit()}
+            vorschlag={betrieb?.email ?? ""}
+            benutzername={konto.name}
+          />
+        </Card>
+      )}
     </div>
   );
 }

@@ -14,7 +14,9 @@ import { istAdminBenutzername } from "@/lib/hauptzugang";
 // Datenbankzugriff (lib/prisma.ts), damit keine Server-Aktion sie vergessen
 // kann.
 
-export const NUTZER_PASSWORT_MINDESTLAENGE = 8;
+import { PASSWORT_MINDESTLAENGE } from "@/lib/passwort-regeln";
+
+export const NUTZER_PASSWORT_MINDESTLAENGE = PASSWORT_MINDESTLAENGE;
 
 // Hier vergibt ein Helfer sein eigenes Passwort, beim ersten Anmelden
 // zwangsweise, später freiwillig.

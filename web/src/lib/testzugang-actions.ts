@@ -8,10 +8,10 @@ import { istAdmin, testerSchema } from "@/lib/konto";
 import { beispieldatenAnlegen } from "@/lib/beispieldaten";
 import { passwortHashen } from "@/lib/anmeldung";
 import { anmeldenameVergeben } from "@/lib/nutzer";
+import { passwortRegelnPruefen } from "@/lib/passwort-regeln";
 import { sitzungSetzen } from "@/lib/sitzung";
 import {
   MAX_TESTZUGAENGE,
-  PASSWORT_MINDESTLAENGE,
   testerDatenAnlegen,
   testerDatenLoeschen,
 } from "@/lib/testzugang";
@@ -95,9 +95,8 @@ export async function einladungEinloesen(
   if (name.length < 2 || name.length > 40) {
     return { error: "Bitte einen Namen mit 2 bis 40 Zeichen wählen.", name };
   }
-  if (passwort.length < PASSWORT_MINDESTLAENGE) {
-    return { error: `Das Passwort braucht mindestens ${PASSWORT_MINDESTLAENGE} Zeichen.`, name };
-  }
+  const passwortFehler = passwortRegelnPruefen(passwort, name);
+  if (passwortFehler) return { error: passwortFehler, name };
   if (passwort !== passwortWiederholung) {
     return { error: "Die beiden Passwörter stimmen nicht überein.", name };
   }
@@ -190,9 +189,8 @@ export async function passwortNeuVergeben(
 
   const passwort = (formData.get("passwort") ?? "").toString();
   const passwortWiederholung = (formData.get("passwortWiederholung") ?? "").toString();
-  if (passwort.length < PASSWORT_MINDESTLAENGE) {
-    return { error: `Das Passwort braucht mindestens ${PASSWORT_MINDESTLAENGE} Zeichen.` };
-  }
+  const passwortFehler = passwortRegelnPruefen(passwort, testzugang.name ?? undefined);
+  if (passwortFehler) return { error: passwortFehler };
   if (passwort !== passwortWiederholung) {
     return { error: "Die beiden Passwörter stimmen nicht überein." };
   }

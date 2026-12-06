@@ -4,10 +4,11 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { volkFuerQrCode } from "@/lib/actions";
 import { codeAusQrInhalt } from "@/lib/qr";
+import { istLagerCode } from "@/lib/etikett";
 import { QrScanner } from "@/components/qr-scanner";
 import { Button, Card, LinkKnopf } from "@/components/ui";
 
-type Ergebnis = { art: "unbekannt" } | { art: "gefunden"; volkId: string; text: string };
+type Ergebnis = { art: "unbekannt" } | { art: "lager" } | { art: "gefunden"; volkId: string; text: string };
 
 export function QrScanSeite() {
   const router = useRouter();
@@ -18,6 +19,12 @@ export function QrScanSeite() {
   function scanAuswerten(inhalt: string) {
     setAktiv(false);
     const code = codeAusQrInhalt(inhalt);
+    // Etikett eines Gebindes im Lager: dort weiter (siehe /qr/<kennung>).
+    if (istLagerCode(code)) {
+      setErgebnis({ art: "lager" });
+      router.push(`/qr/${encodeURIComponent(code)}`);
+      return;
+    }
     startTransition(async () => {
       const volk = await volkFuerQrCode(code);
       if (!volk) {
@@ -47,6 +54,10 @@ export function QrScanSeite() {
           </p>
           <p className="text-sm text-muted">Stockkarte wird geöffnet …</p>
         </div>
+      )}
+
+      {!aktiv && ergebnis?.art === "lager" && (
+        <p className="text-center text-sm text-muted">Etikett erkannt, das Gebinde im Lager wird geöffnet …</p>
       )}
 
       {!aktiv && ergebnis?.art === "unbekannt" && (

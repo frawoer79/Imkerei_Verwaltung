@@ -1,7 +1,7 @@
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { basisPrisma, BASIS_SCHEMA } from "@/lib/datenbank";
-import { hauptBenutzername } from "@/lib/hauptzugang";
+import { adminSitzungGueltig, hauptBenutzername } from "@/lib/hauptzugang";
 import { ADMIN_KONTO, SITZUNGS_COOKIE_NAME, sitzungAusWert, testerSitzungGueltig } from "@/lib/anmeldung";
 import { nutzerIdAusKonto, nutzerSitzungGueltig } from "@/lib/nutzer";
 
@@ -39,6 +39,7 @@ export const aktuellesKonto = cache(async (): Promise<Konto | null> => {
   if (!sitzung) return null;
   const { konto } = sitzung;
   if (konto === ADMIN_KONTO) {
+    if (!(await adminSitzungGueltig(sitzung.ausgestelltAm))) return null;
     return { art: "admin", schema: BASIS_SCHEMA, name: await hauptBenutzername() };
   }
   // Helfer: gesperrt, entfernt oder Passwort seit dem Anmelden zurückgesetzt

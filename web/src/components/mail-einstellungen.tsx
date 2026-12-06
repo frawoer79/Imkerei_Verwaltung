@@ -40,8 +40,10 @@ export function MailEinstellungen({
     try {
       const antwort = await speichern(new FormData(formular));
       setErgebnis(antwort);
-      const passwortFeld = formular.elements.namedItem("passwort");
-      if (passwortFeld instanceof HTMLInputElement) passwortFeld.value = "";
+      for (const name of ["passwort", "kontoPasswort"]) {
+        const feld = formular.elements.namedItem(name);
+        if (feld instanceof HTMLInputElement) feld.value = "";
+      }
     } catch {
       setErgebnis({ ok: false, meldung: "Keine Verbindung zum Server. Bitte noch einmal versuchen." });
     } finally {
@@ -123,6 +125,14 @@ export function MailEinstellungen({
             gehen an die E-Mail-Adresse oben beim Bienenhalter.
           </p>
         </div>
+
+        {gespeichert && (
+          <div>
+            <Label htmlFor="mail-konto-passwort">Dein Passwort für die Imkereiverwaltung</Label>
+            <Input id="mail-konto-passwort" name="kontoPasswort" type="password" autoComplete="current-password" />
+            <p className="mt-1 text-xs text-muted">Zur Bestätigung, bevor der Zugang zum Mailserver geändert wird.</p>
+          </div>
+        )}
 
         {ergebnis && (
           <p

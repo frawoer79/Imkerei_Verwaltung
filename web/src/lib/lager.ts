@@ -18,6 +18,9 @@
 
 import { prisma } from "@/lib/prisma";
 import { runden } from "@/lib/honig";
+import { istUmlagernGrund } from "@/lib/umlagern";
+import { eimerNachtragen } from "@/lib/eimer-kennung";
+import { etikettFelderLesen, etikettFormatLesen, type EtikettFeld, type EtikettFormat } from "@/lib/etikett";
 
 export type ZargeBestand = {
   id: string;
@@ -122,6 +125,10 @@ export async function klimadeckelAuswahlListe(): Promise<KlimadeckelAuswahl[]> {
   });
 }
 
+/// Ansicht der Erzeugnis-Liste am PC und Tablet (Liste oder Kacheln), als
+/// Cookie gemerkt wie bei den Königinnen. Am Handy gibt es nur die Liste.
+export const LAGER_ANSICHT_COOKIE = "lager-ansicht";
+
 /// Ort, an dem etwas lagert - komplett optional, siehe Prisma-Schema.
 export type LagerortAnzeige = { id: string; name: string };
 
@@ -136,6 +143,15 @@ export type GebindeAnzeige = {
   /// Euro je Stück, nur für den Warenwert (siehe lib/warenwert.ts).
   preis: number | null;
 };
+
+/// Etiketten: zuletzt gewählte Felder und Größe (siehe lib/etikett.ts).
+export async function etikettWahl(): Promise<{ felder: EtikettFeld[]; format: EtikettFormat }> {
+  const einstellung = await prisma.lagereinstellung.findUnique({
+    where: { id: "standard" },
+    select: { etikettFelder: true, etikettFormat: true },
+  });
+  return { felder: etikettFelderLesen(einstellung?.etikettFelder), format: etikettFormatLesen(einstellung?.etikettFormat) };
+}
 
 /// Warenwert im Lager eingeschaltet? Ohne gespeicherte Einstellung: aus.
 export async function warenwertAn(): Promise<boolean> {
@@ -165,11 +181,14 @@ export type ErzeugnisBuchungAnzeige = {
   anzahl: number | null;
   eimerId: string | null;
   eimerNummer: number | null;
+  eimerKennung: string | null;
   lagerortId: string | null;
   lagerortName: string | null;
   volkName: string | null;
   volkId: string | null;
   bienenstandId: string | null;
+  /// Stand des Volks (Herkunft, z.B. für das Etikett).
+  bienenstandName: string | null;
   /// Nur bei Verkäufen: Erlös in € (leer = nicht erfasst) und Käufer.
   erloes: number | null;
   kaeufer: string | null;
@@ -201,6 +220,8 @@ export type ErzeugnisBestandGruppe = {
 export type EimerAnzeige = {
   id: string;
   nummer: number;
+  /// Lesbare Kennung, z.B. "FRÜ-2026-003" (lib/eimer-kennung.ts).
+  kennung: string | null;
   /// Was jetzt drin ist (Summe der Buchungen).
   gewicht: number;
   /// Was beim Einlagern drin war.
@@ -235,6 +256,7 @@ function gruppenSchluessel(buchung: {
 }
 
 export async function erzeugnisBestandUebersicht(): Promise<ErzeugnisBestand[]> {
+  await eimerNachtragen();
   const typen = await prisma.erzeugnistyp.findMany({
     orderBy: [{ reihenfolge: "asc" }, { name: "asc" }],
     select: {
@@ -264,11 +286,11 @@ export async function erzeugnisBestandUebersicht(): Promise<ErzeugnisBestand[]> 
           gebindeId: true,
           gebinde: { select: { name: true, inhalt: true } },
           eimerId: true,
-          eimer: { select: { nummer: true } },
+          eimer: { select: { nummer: true, kennung: true } },
           lagerortId: true,
           lagerort: { select: { name: true } },
           volkId: true,
-          volk: { select: { name: true, bienenstandId: true } },
+          volk: { select: { name: true, bienenstandId: true, bienenstand: { select: { name: true } } } },
           erloes: true,
           kaeufer: true,
         },
@@ -291,11 +313,13 @@ export async function erzeugnisBestandUebersicht(): Promise<ErzeugnisBestand[]> 
       anzahl: buchung.anzahl,
       eimerId: buchung.eimerId,
       eimerNummer: buchung.eimer?.nummer ?? null,
+      eimerKennung: buchung.eimer?.kennung ?? null,
       lagerortId: buchung.lagerortId,
       lagerortName: buchung.lagerort?.name ?? null,
       volkId: buchung.volkId,
       volkName: buchung.volk?.name ?? null,
       bienenstandId: buchung.volk?.bienenstandId ?? null,
+      bienenstandName: buchung.volk?.bienenstand?.name ?? null,
       erloes: buchung.erloes,
       kaeufer: buchung.kaeufer,
     }));
@@ -303,6 +327,17 @@ export async function erzeugnisBestandUebersicht(): Promise<ErzeugnisBestand[]> 
     const gebindeInhalt = new Map(typ.buchungen.map((buchung) => [buchung.gebindeId, buchung.gebinde?.inhalt ?? null]));
     const gruppenKarte = new Map<string, ErzeugnisBestandGruppe>();
     const eimerJeGruppe = new Map<string, Map<string, EimerAnzeige>>();
+    // Erster echter Zugang je Eimer, über alle Lagerorte (nach Umlagern
+    // liegt er in einem anderen Posten als der Zugang).
+    const eimerZugang = new Map<string, { eingelagert: number; eingelagertAm: Date }>();
+    for (const buchung of buchungen) {
+      if (!buchung.eimerId || buchung.menge <= 0 || istUmlagernGrund(buchung.grund)) continue;
+      const bisher = eimerZugang.get(buchung.eimerId);
+      eimerZugang.set(buchung.eimerId, {
+        eingelagert: (bisher?.eingelagert ?? 0) + buchung.menge,
+        eingelagertAm: buchung.datum,
+      });
+    }
     for (const buchung of buchungen) {
       const schluessel = gruppenSchluessel(buchung);
       if (buchung.eimerId && buchung.eimerNummer !== null) {
@@ -311,12 +346,15 @@ export async function erzeugnisBestandUebersicht(): Promise<ErzeugnisBestand[]> 
         const eimer = eimerKarte.get(buchung.eimerId) ?? {
           id: buchung.eimerId,
           nummer: buchung.eimerNummer,
+          kennung: buchung.eimerKennung,
           gewicht: 0,
           eingelagert: 0,
           eingelagertAm: buchung.datum,
         };
         eimer.gewicht += buchung.menge;
-        if (buchung.menge > 0) {
+        // Umlagern ist kein neues Einlagern: Datum und Gewicht vom ersten
+        // Zugang übernimmt der Eimer unten aus allen Lagerorten.
+        if (buchung.menge > 0 && !istUmlagernGrund(buchung.grund)) {
           eimer.eingelagert += buchung.menge;
           // Buchungen kommen neueste zuerst - der Zugang ist der älteste.
           eimer.eingelagertAm = buchung.datum;
@@ -349,13 +387,21 @@ export async function erzeugnisBestandUebersicht(): Promise<ErzeugnisBestand[]> 
     const posten = [...gruppenKarte.entries()]
       .map(([schluessel, gruppe]) => {
         const eimer = [...(eimerJeGruppe.get(schluessel)?.values() ?? [])]
-          .map((eintrag) => ({
-            ...eintrag,
-            gewicht: Math.round(eintrag.gewicht * 1000) / 1000,
-            eingelagert: Math.round(eintrag.eingelagert * 1000) / 1000,
-          }))
+          .map((eintrag) => {
+            const zugang = eimerZugang.get(eintrag.id);
+            return {
+              ...eintrag,
+              gewicht: Math.round(eintrag.gewicht * 1000) / 1000,
+              eingelagert: Math.round((zugang?.eingelagert ?? eintrag.eingelagert) * 1000) / 1000,
+              eingelagertAm: zugang?.eingelagertAm ?? eintrag.eingelagertAm,
+            };
+          })
           .filter((eintrag) => eintrag.gewicht >= 0.0005)
-          .sort((a, b) => a.nummer - b.nummer);
+          // Nach Kennung (Jahr, laufende Nummer), ältere ohne nach Nummer.
+          .sort(
+            (a, b) =>
+              (a.kennung ?? "").localeCompare(b.kennung ?? "", "de", { numeric: true }) || a.nummer - b.nummer
+          );
         return {
           ...gruppe,
           menge: Math.round(gruppe.menge * 1000) / 1000,
@@ -377,7 +423,8 @@ export async function erzeugnisBestandUebersicht(): Promise<ErzeugnisBestand[]> 
       name: typ.name,
       einheit: typ.einheit,
       vorgegeben: typ.vorgegeben,
-      eimerEinzeln: typ.eimerEinzeln,
+      // Eimer und Hobbocks werden immer einzeln geführt (Franks Wahl 11.11.2026).
+      eimerEinzeln: true,
       preis: typ.preis,
       bestand: runden(buchungen.reduce((summe, buchung) => summe + buchung.menge, 0)),
       gebinde: typ.gebinde,

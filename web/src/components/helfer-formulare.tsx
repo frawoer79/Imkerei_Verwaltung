@@ -3,14 +3,12 @@
 import { useActionState, useState } from "react";
 import { Button, Input, Label, Select } from "@/components/ui";
 import {
-  eigenesPasswortAendern,
   helferAnlegen,
   helferEmailSpeichern,
   helferPasswortZuruecksetzen,
   helferZugangsMailSenden,
   type HelferEmailState,
   type HelferFormularState,
-  type PasswortAendernState,
 } from "@/lib/nutzer-actions";
 
 function Fehler({ text }: { text: string | null }) {
@@ -87,7 +85,7 @@ export function HelferAnlegenFormular({ vorschlag, mailBereit }: { vorschlag: st
         <Input id="helfer-email" name="email" type="email" autoComplete="off" placeholder="anna@example.de" key={`email-${vorschlag}`} />
         <p className="mt-1 text-xs text-muted">
           {mailBereit
-            ? "Dorthin geht der Link zur App. Damit kann der Helfer auch selbst ein neues Passwort anfordern."
+            ? "Dorthin geht der Link zur App. Bestätigt der Helfer die Adresse, kann er sich selbst ein neues Passwort schicken lassen."
             : "Wird gespeichert. Mails gehen erst raus, wenn der E-Mail-Versand eingerichtet ist (Einstellungen, E-Mail-Versand)."}
         </p>
       </div>
@@ -149,7 +147,17 @@ export function HelferPasswortZuruecksetzen({
 
 // Admin: E-Mail-Adresse eines Helfers ändern und den Link zur App (noch
 // einmal) schicken.
-export function HelferEmail({ nutzerId, email, mailBereit }: { nutzerId: string; email: string | null; mailBereit: boolean }) {
+export function HelferEmail({
+  nutzerId,
+  email,
+  bestaetigt,
+  mailBereit,
+}: {
+  nutzerId: string;
+  email: string | null;
+  bestaetigt: boolean;
+  mailBereit: boolean;
+}) {
   const [offen, setOffen] = useState(false);
   const [speichernZustand, speichern, speichertGerade] = useActionState<HelferEmailState, FormData>(
     async (vorher, formData) => {
@@ -185,7 +193,10 @@ export function HelferEmail({ nutzerId, email, mailBereit }: { nutzerId: string;
   const meldung = sendenZustand.meldung ?? speichernZustand.meldung;
   return (
     <div className="flex w-full flex-col gap-2">
-      <p className="text-sm text-muted">{email ? `E-Mail: ${email}` : "Keine E-Mail hinterlegt."}</p>
+      <p className="text-sm text-muted">
+        {email ? `E-Mail: ${email}` : "Keine E-Mail hinterlegt."}
+        {email && !bestaetigt && <span className="text-warnung"> (noch nicht bestätigt)</span>}
+      </p>
       <Fehler text={sendenZustand.error} />
       {meldung && <p className="text-sm text-ok">{meldung}</p>}
       <div className="flex flex-wrap gap-2">
@@ -195,47 +206,11 @@ export function HelferEmail({ nutzerId, email, mailBereit }: { nutzerId: string;
         {email && mailBereit && (
           <form action={senden}>
             <Button type="submit" variant="secondary" groesse="klein" disabled={sendetGerade}>
-              {sendetGerade ? "Wird gesendet …" : "Link zur App senden"}
+              {sendetGerade ? "Wird gesendet …" : bestaetigt ? "Link zur App senden" : "Bestätigungslink senden"}
             </Button>
           </form>
         )}
       </div>
     </div>
-  );
-}
-
-// Helfer: eigenes Passwort ändern, beim ersten Anmelden zwangsweise.
-export function PasswortAendernFormular({ erzwungen, mindestlaenge }: { erzwungen: boolean; mindestlaenge: number }) {
-  const [zustand, absenden, sendetGerade] = useActionState<PasswortAendernState, FormData>(eigenesPasswortAendern, {
-    error: null,
-  });
-
-  return (
-    <form action={absenden} className="flex max-w-md flex-col gap-4" data-lesen-erlaubt>
-      <Fehler text={zustand.error} />
-      {zustand.gespeichert && (
-        <p className="rounded-md border border-ok-rand bg-ok-flaeche px-3 py-2 text-sm text-ok">
-          Neues Passwort gespeichert. Andere Geräte sind abgemeldet.
-        </p>
-      )}
-      <div>
-        <Label htmlFor="bisher">{erzwungen ? "Startpasswort" : "Bisheriges Passwort"}</Label>
-        <Input id="bisher" name="bisher" type="password" autoComplete="current-password" required />
-      </div>
-      <div>
-        <Label htmlFor="passwort">Neues Passwort</Label>
-        <Input id="passwort" name="passwort" type="password" autoComplete="new-password" required minLength={mindestlaenge} />
-        <p className="mt-1 text-xs text-muted">Mindestens {mindestlaenge} Zeichen.</p>
-      </div>
-      <div>
-        <Label htmlFor="passwortWiederholung">Neues Passwort wiederholen</Label>
-        <Input id="passwortWiederholung" name="passwortWiederholung" type="password" autoComplete="new-password" required minLength={mindestlaenge} />
-      </div>
-      <div>
-        <Button type="submit" disabled={sendetGerade} data-lesen-erlaubt>
-          {sendetGerade ? "Wird gespeichert …" : "Passwort speichern"}
-        </Button>
-      </div>
-    </form>
   );
 }

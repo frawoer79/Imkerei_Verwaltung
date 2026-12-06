@@ -9,6 +9,7 @@ import { randomUUID } from "crypto";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { heuteAlsInputWert } from "@/lib/datum";
+import { kennungsName, neueKennungen } from "@/lib/eimer-kennung";
 import { GLEICHZEITIG_MS } from "@/lib/massnahmen-gruppen";
 import { cookies } from "next/headers";
 import { basisPrisma, prisma } from "@/lib/prisma";
@@ -38,6 +39,8 @@ import { KORREKTUR_MAX, KORREKTUR_MIN, runden, zargeBezeichnung } from "@/lib/ho
 import { HONIG_ZUSTAENDE } from "@/lib/honig-zustand";
 import { abfuellenAufteilen, istEimerGebinde, type EimerEinheit } from "@/lib/eimer";
 import { jeStueck } from "@/lib/warenwert";
+import { istUmlagernGrund, UMLAGERN_GRUND } from "@/lib/umlagern";
+import { LAGER_ANSICHT_COOKIE } from "@/lib/lager";
 import { betragAusText, istVerkaufGrund, VERKAUF_ART_NAME, VERKAUF_ARTEN } from "@/lib/verkauf";
 import { gebindeArt, gebindeNameVoll, gleichesGebinde, istGebindeArt } from "@/lib/gebinde";
 import { BEUTENSYSTEM_KATALOG, EIGNUNGEN, fehlendeKatalogMasse } from "@/lib/beutensysteme";
@@ -211,13 +214,26 @@ const VARROA_ZAEHLWEISEN = ["PUDERZUCKER", "AUSWASCHUNG", "GEMUELLDIAGNOSE", "SO
 const FUETTERUNGS_ARTEN = [
   "INVERTZUCKERSIRUP",
   "WEIZENSIRUP",
+  "ZUCKERWASSER_07_1",
   "ZUCKERWASSER_1_1",
   "ZUCKERWASSER_3_2",
+  "ZUCKERWASSER_2_1",
   "FUTTERTEIG",
   "EIWEISSFUTTERTEIG",
   "SONSTIGE",
 ] as const;
+const FUETTERUNGS_EINHEITEN = ["KG", "LITER"] as const;
 const WIEGEMETHODEN = ["EINSEITIG", "VOLLSTAENDIG"] as const;
+
+// Ohne Menge keine Einheit; ohne Einheit galt früher immer Kilogramm.
+function fuetterungMengeAusFormular(formData: FormData) {
+  const fuetterungMenge = zahlOderNull(formData.get("fuetterungMenge"));
+  return {
+    fuetterungMenge,
+    fuetterungEinheit:
+      fuetterungMenge === null ? null : (enumWertOderNull(FUETTERUNGS_EINHEITEN, formData.get("fuetterungEinheit")) ?? "KG"),
+  };
+}
 const NACHWEIS_UMFAENGE = ["ALLE", "STAND", "VOLK"] as const;
 
 async function neueBilderSpeichern(stockkartenEintragId: string, formData: FormData) {
@@ -2322,7 +2338,7 @@ function stockkartenEintragFelderAusFormular(formData: FormData) {
     abgeschwaermt: checkboxJaNein(formData.get("abgeschwaermt")),
     honigart: textOderUndefined(formData.get("honigart")) ?? null,
     fuetterungArt: enumWertOderNull(FUETTERUNGS_ARTEN, formData.get("fuetterungArt")),
-    fuetterungMengeKg: zahlOderNull(formData.get("fuetterungMengeKg")),
+    ...fuetterungMengeAusFormular(formData),
     gewichtKg: gewichtOderNull(formData.get("gewichtKg")),
     wiegemethode: enumWertOderNull(WIEGEMETHODEN, formData.get("wiegemethode")),
     notizen: textOderUndefined(formData.get("notizen")) ?? null,
@@ -3970,15 +3986,17 @@ export async function zargeBestandSpeichern(formData: FormData) {
 // angelegt wird (neuerLagerort) - so lässt sich ein Ort sowohl auf der
 // eigenen Einstellungsseite als auch direkt beim Erfassen von Material oder
 // einer Erzeugnis-Buchung neu anlegen, ohne die Seite zu verlassen.
-async function lagerortIdAufloesen(formData: FormData): Promise<string | null> {
-  const neuerName = textOderUndefined(formData.get("neuerLagerort"));
+// `vorsilbe` "ziel" liest zielLagerortId / zielNeuerLagerort (Umlagern).
+async function lagerortIdAufloesen(formData: FormData, vorsilbe = ""): Promise<string | null> {
+  const feld = (name: string) => (vorsilbe ? vorsilbe + name[0].toUpperCase() + name.slice(1) : name);
+  const neuerName = textOderUndefined(formData.get(feld("neuerLagerort")));
   if (neuerName) {
     const bestehender = await prisma.lagerort.findFirst({
       where: { name: { equals: neuerName, mode: "insensitive" } },
     });
     return bestehender?.id ?? (await prisma.lagerort.create({ data: { name: neuerName } })).id;
   }
-  return textOderUndefined(formData.get("lagerortId")) ?? null;
+  return textOderUndefined(formData.get(feld("lagerortId"))) ?? null;
 }
 
 export async function lagerortSpeichern(formData: FormData) {
@@ -4259,13 +4277,9 @@ export async function erzeugnisEinlagern(formData: FormData): Promise<{ fehler: 
     lagerortId: await lagerortIdAufloesen(formData),
   };
 
-  // Eimer einzeln wiegen (Schalter am Erzeugnis): je Eimer eine eigene
-  // Nummer und Buchung mit dem echten Gewicht. Leere Felder = Nennwert.
-  const typ = await prisma.erzeugnistyp.findUnique({
-    where: { id: endgueltigeErzeugnistypId },
-    select: { eimerEinzeln: true },
-  });
-  if (gebinde && anzahl && typ?.eimerEinzeln && istEimerGebinde(gebinde.name)) {
+  // Eimer und Hobbocks werden immer einzeln geführt: je Eimer eine eigene
+  // Kennung und Buchung mit dem echten Gewicht. Leere Felder = Nennwert.
+  if (gebinde && anzahl && istEimerGebinde(gebinde.name)) {
     const nennwert = gebinde.inhalt;
     const eingaben = formData.getAll("eimerGewicht");
     const gewichte: number[] = [];
@@ -4281,9 +4295,17 @@ export async function erzeugnisEinlagern(formData: FormData): Promise<{ fehler: 
     await prisma.$transaction(async (tx) => {
       const hoechste = await tx.eimer.aggregate({ where: { erzeugnistypId: endgueltigeErzeugnistypId }, _max: { nummer: true } });
       let nummer = hoechste._max.nummer ?? 0;
-      for (const gewicht of gewichte) {
+      const kennungen = await neueKennungen(
+        tx,
+        await kennungsName(tx, endgueltigeErzeugnistypId, daten.sorteId),
+        daten.datum.getFullYear(),
+        gewichte.length
+      );
+      for (const [index, gewicht] of gewichte.entries()) {
         nummer += 1;
-        const eimer = await tx.eimer.create({ data: { erzeugnistypId: endgueltigeErzeugnistypId, nummer } });
+        const eimer = await tx.eimer.create({
+          data: { erzeugnistypId: endgueltigeErzeugnistypId, nummer, kennung: kennungen[index] },
+        });
         await tx.erzeugnisBuchung.create({ data: { ...daten, anzahl: 1, menge: gewicht, eimerId: eimer.id } });
       }
     });
@@ -4519,6 +4541,68 @@ export async function erzeugnisAbfuellen(formData: FormData): Promise<{ fehler: 
   revalidatePath(LAGER_PFAD, "layout");
 }
 
+// Umlagern: ein Posten (ganz oder teilweise) kommt an einen anderen
+// Lagerort. Gebucht werden Abgang am alten und Zugang am neuen Ort mit Grund
+// "Umlagern", in einem Rutsch und mit gleichem Zeitstempel, damit beide
+// Hälften zusammen gelöscht werden können. Einzeln geführte Eimer behalten
+// Nummer und echtes Gewicht. Liegt am neuen Ort schon dasselbe (Sorte,
+// Zustand, Gebinde), landet es von selbst im selben Posten.
+export async function erzeugnisUmlagern(formData: FormData): Promise<{ fehler: string } | void> {
+  const posten = postenAusFormular(formData);
+  if (!posten) return { fehler: "Dieser Posten wurde nicht gefunden." };
+  const zielLagerortId = await lagerortIdAufloesen(formData, "ziel");
+  if (zielLagerortId === posten.lagerortId) return { fehler: "Bitte einen anderen Lagerort wählen." };
+  const [vonOrt, nachOrt] = await Promise.all(
+    [posten.lagerortId, zielLagerortId].map((id) =>
+      id ? prisma.lagerort.findUnique({ where: { id }, select: { name: true } }) : null,
+    ),
+  );
+  const bestand = await postenBestand(posten);
+  const zeitpunkt = new Date();
+  const basis = {
+    ...posten,
+    datum: datumAusFormular(formData),
+    grund: UMLAGERN_GRUND,
+    notizen: `von ${vonOrt?.name ?? "ohne Lagerort"} nach ${nachOrt?.name ?? "ohne Lagerort"}`,
+    createdAt: zeitpunkt,
+  };
+
+  let abgaenge: Prisma.ErzeugnisBuchungCreateManyInput[];
+  if (posten.gebindeId) {
+    const gebinde = await prisma.gebinde.findUnique({ where: { id: posten.gebindeId }, select: { inhalt: true } });
+    if (!gebinde) return { fehler: "Dieses Gebinde gibt es nicht mehr." };
+    const auswahl = await eimerFuerAbgang(formData, posten, gebinde.inhalt, bestand.anzahl);
+    if ("fehler" in auswahl) return auswahl;
+    let einheiten = auswahl.einheiten;
+    if (!auswahl.gewaehlt) {
+      const anzahlRoh = zahlOderNull(formData.get("anzahl"));
+      if (anzahlRoh === null || Math.round(anzahlRoh) <= 0) return { fehler: "Die Anzahl muss mindestens 1 sein." };
+      if (Math.round(anzahlRoh) > bestand.anzahl) {
+        return { fehler: `Es sind nur noch ${Math.max(bestand.anzahl, 0)} Stück auf Lager.` };
+      }
+      einheiten = einheiten.slice(0, Math.round(anzahlRoh));
+    }
+    abgaenge = eimerAbgaenge(einheiten, basis);
+  } else {
+    const mengeRoh = zahlOderNull(formData.get("menge"));
+    if (mengeRoh === null || mengeRoh <= 0) return { fehler: "Die Menge muss größer als 0 sein." };
+    if (mengeRoh > bestand.menge + 0.0005) {
+      return { fehler: `Es sind nur noch ${aufGramm(Math.max(bestand.menge, 0)).toLocaleString("de-DE")} auf Lager.` };
+    }
+    abgaenge = [{ ...basis, anzahl: null, menge: -aufGramm(Math.min(mengeRoh, bestand.menge)) }];
+  }
+  const zugaenge = abgaenge.map((abgang) => ({
+    ...abgang,
+    lagerortId: zielLagerortId,
+    anzahl: abgang.anzahl === null || abgang.anzahl === undefined ? null : -abgang.anzahl,
+    menge: -abgang.menge,
+  }));
+
+  await prisma.erzeugnisBuchung.createMany({ data: [...abgaenge, ...zugaenge] });
+  revalidatePath(LAGER_PFAD, "layout");
+  revalidatePath(LAGER_EINSTELLUNGEN_PFAD);
+}
+
 // Eimer ohne Einzelgewicht (eingelagert, bevor der Schalter an war)
 // nachwiegen: je Eimer wird der Nennwert aus- und das echte Gewicht als neuer
 // nummerierter Eimer wieder eingebucht. Leere Felder bleiben ohne Gewicht.
@@ -4550,21 +4634,31 @@ export async function eimerNachwiegen(formData: FormData): Promise<{ fehler: str
     });
     const hoechste = await tx.eimer.aggregate({ where: { erzeugnistypId: posten.erzeugnistypId }, _max: { nummer: true } });
     let nummer = hoechste._max.nummer ?? 0;
-    for (const gewicht of gewichte) {
+    // Jahr der Kennung: wann dieser Posten zuerst eingelagert wurde.
+    const ersterZugang = await tx.erzeugnisBuchung.findFirst({
+      where: {
+        erzeugnistypId: posten.erzeugnistypId,
+        sorteId: posten.sorteId,
+        zustand: posten.zustand,
+        gebindeId: posten.gebindeId,
+        menge: { gt: 0 },
+      },
+      orderBy: { datum: "asc" },
+      select: { datum: true },
+    });
+    const kennungen = await neueKennungen(
+      tx,
+      await kennungsName(tx, posten.erzeugnistypId, posten.sorteId),
+      (ersterZugang?.datum ?? basis.datum).getFullYear(),
+      gewichte.length
+    );
+    for (const [index, gewicht] of gewichte.entries()) {
       nummer += 1;
-      const eimer = await tx.eimer.create({ data: { erzeugnistypId: posten.erzeugnistypId, nummer } });
+      const eimer = await tx.eimer.create({ data: { erzeugnistypId: posten.erzeugnistypId, nummer, kennung: kennungen[index] } });
       await tx.erzeugnisBuchung.create({ data: { ...basis, anzahl: 1, menge: gewicht, eimerId: eimer.id } });
     }
   });
   revalidatePath(LAGER_PFAD, "layout");
-}
-
-// Schalter "Eimer einzeln wiegen" je Erzeugnis. Ausschalten löscht nichts:
-// die Gewichte bleiben gespeichert, die Liste zeigt nur wieder Anzahl und kg.
-export async function eimerEinzelnSetzen(erzeugnistypId: string, an: boolean) {
-  await prisma.erzeugnistyp.update({ where: { id: erzeugnistypId }, data: { eimerEinzeln: an } });
-  revalidatePath(LAGER_PFAD, "layout");
-  revalidatePath(LAGER_EINSTELLUNGEN_PFAD);
 }
 
 // Warenwert im Lager ein- oder ausschalten. Aus lässt die Preise stehen.
@@ -4659,7 +4753,20 @@ async function preisMerken(
 }
 
 export async function erzeugnisBuchungLoeschen(buchungId: string) {
-  await prisma.erzeugnisBuchung.delete({ where: { id: buchungId } });
+  const buchung = await prisma.erzeugnisBuchung.findUnique({
+    where: { id: buchungId },
+    select: { erzeugnistypId: true, grund: true, createdAt: true },
+  });
+  if (!buchung) return;
+  // Umlagern besteht aus Abgang und Zugang: immer beide Hälften löschen,
+  // sonst stimmt der Bestand nicht mehr.
+  if (istUmlagernGrund(buchung.grund)) {
+    await prisma.erzeugnisBuchung.deleteMany({
+      where: { erzeugnistypId: buchung.erzeugnistypId, grund: buchung.grund, createdAt: buchung.createdAt },
+    });
+  } else {
+    await prisma.erzeugnisBuchung.delete({ where: { id: buchungId } });
+  }
   revalidatePath(LAGER_PFAD, "layout");
 }
 
@@ -4770,6 +4877,17 @@ async function honigZugangAusPopup(
   });
 
   revalidatePath(LAGER_PFAD, "layout");
+}
+
+// Ansicht der Erzeugnis-Liste im Lager (Liste oder Kacheln), wie bei den
+// Königinnen als Cookie für ein Jahr.
+export async function lagerAnsichtSetzen(ansicht: "liste" | "kacheln") {
+  const cookieStore = await cookies();
+  cookieStore.set(LAGER_ANSICHT_COOKIE, ansicht === "kacheln" ? "kacheln" : "liste", {
+    sameSite: "lax",
+    path: "/",
+    maxAge: 60 * 60 * 24 * 365,
+  });
 }
 
 // Merkt sich die Ansicht der Königinnen-Übersicht (Liste oder Kacheln) für

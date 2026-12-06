@@ -14,6 +14,8 @@ import {
 } from "@/lib/actions";
 import { DokumenteMiniListe } from "@/components/dokumente-mini-liste";
 import { Card, knopfKlassen } from "@/components/ui";
+import { SaisonAufklappbar } from "@/components/saison-aufklappbar";
+import { zuckerIstNaeherung, zuckerNaeherungKg, type FuetterungsEinheit } from "@/lib/fuetterung-zucker";
 import { anzeigeFarbe, koeniginZeile, verbleibKurz, type EreignisArt } from "@/lib/koeniginnen";
 import { KoeniginUmweiselnDialog } from "@/components/koenigin-umweiseln-dialog";
 import { KoeniginStern } from "@/components/koenigin-stern";
@@ -243,6 +245,20 @@ const VERLAUF_STREIFEN: Record<VerlaufArt, string> = {
 };
 function verlaufKarte(art: VerlaufArt): string {
   return `!shadow-none !border-l-[6px] ${VERLAUF_STREIFEN[art]}`;
+}
+
+// "(4,5 l, ≈ 2,8 kg Zucker)"; bei Zuckerwasser in kg ist die Menge der Zucker selbst.
+function fuetterungMengeText(eintrag: {
+  fuetterungArt: string | null;
+  fuetterungMenge: number | null;
+  fuetterungEinheit: FuetterungsEinheit | null;
+}) {
+  if (eintrag.fuetterungMenge === null) return "";
+  const liter = eintrag.fuetterungEinheit === "LITER";
+  const menge = `${kgAnzeige(eintrag.fuetterungMenge)} ${liter ? "l" : "kg"}`;
+  if (!zuckerIstNaeherung(eintrag.fuetterungArt, eintrag.fuetterungEinheit)) return ` (${menge} Zucker)`;
+  const zucker = zuckerNaeherungKg(eintrag.fuetterungArt, eintrag.fuetterungMenge, eintrag.fuetterungEinheit);
+  return zucker === null ? ` (${menge})` : ` (${menge}, ≈ ${kgAnzeige(zucker)} kg Zucker)`;
 }
 
 export default async function VolkDetailPage({
@@ -686,7 +702,7 @@ export default async function VolkDetailPage({
         <div className="grid grid-flow-col auto-cols-fr gap-1.5">
           <Link href={`/voelker/${volk.id}/bearbeiten`} className={AKTION_KACHEL}>
             <IconBearbeiten className={AKTION_SYMBOL} />
-            Bearbeiten
+            {"Bearbei\u00ADten"}
           </Link>
           <VolkUmzugDialog
             key={volk.eintraege.length}
@@ -834,7 +850,7 @@ export default async function VolkDetailPage({
             saison.punkte.filter((punkt) => punkt.art === "wechsel").length
           );
           return (
-          <details key={saison.jahr} open={index === 0} className="group">
+          <SaisonAufklappbar key={saison.jahr} jahr={saison.jahr} startOffen={index === 0}>
             <summary className="flex min-h-11 cursor-pointer list-none items-start justify-between gap-3 rounded-xl border border-rand-ruhig bg-card px-4 py-3 [&::-webkit-details-marker]:hidden">
               <span className="flex min-w-0 flex-col gap-0.5">
                 <span className="font-semibold">
@@ -1052,8 +1068,7 @@ export default async function VolkDetailPage({
                 schluessel: "fuetterung",
                 bezeichnung: "Fütterung",
                 wert:
-                  (FUETTERUNGS_ART_LABEL[eintrag.fuetterungArt] ?? eintrag.fuetterungArt) +
-                  (eintrag.fuetterungMengeKg !== null ? ` (${kgAnzeige(eintrag.fuetterungMengeKg)} kg)` : ""),
+                  (FUETTERUNGS_ART_LABEL[eintrag.fuetterungArt] ?? eintrag.fuetterungArt) + fuetterungMengeText(eintrag),
               },
               eintrag.fuettererAktion && {
                 schluessel: "fuetterer",
@@ -1242,7 +1257,7 @@ export default async function VolkDetailPage({
             );
           })}
           </div>
-          </details>
+          </SaisonAufklappbar>
           );
           })
         )}

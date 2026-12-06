@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { Card, knopfKlassen } from "@/components/ui";
 import { SeitenNavigation } from "@/components/seiten-navigation";
 import { bereichPflicht } from "@/lib/bereiche";
+import { istLagerCode } from "@/lib/etikett";
 
 // Ziel der Adresse, die ein selbst erzeugter QR-Code trägt (siehe
 // /einstellungen/qr-codes) - so öffnet ein Scan auch mit der normalen
@@ -11,8 +12,15 @@ import { bereichPflicht } from "@/lib/bereiche";
 // Imkereiverwaltung vorher aufzurufen. Ist der Code noch keinem Volk
 // zugeordnet, verweist die Seite auf die Stockkarte, wo er angelernt wird.
 export default async function QrWertPage({ params }: { params: Promise<{ wert: string }> }) {
-  await bereichPflicht("scannen");
   const { wert } = await params;
+
+  // Etikett eines Gebindes im Lager (lib/etikett.ts): dort den Posten öffnen.
+  if (istLagerCode(wert)) {
+    await bereichPflicht("lager");
+    redirect(`/lager/erzeugnisse?qr=${encodeURIComponent(wert)}`);
+  }
+
+  await bereichPflicht("scannen");
 
   const volk = await prisma.volk.findUnique({
     where: { qrCodeWert: wert },
