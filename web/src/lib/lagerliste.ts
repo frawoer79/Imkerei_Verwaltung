@@ -1,7 +1,9 @@
+import { eimerBezeichnung } from "@/lib/eimer-kennung-text";
 import { prisma } from "@/lib/prisma";
 import { zargenBestandsuebersicht, erzeugnisBestandUebersicht, warenwertAn } from "@/lib/lager";
 import { postenWert, preisText } from "@/lib/warenwert";
 import { sorteMitZustand } from "@/lib/honig-zustand";
+import { istUmlagernGrund } from "@/lib/umlagern";
 import { brutraumBezeichnung, runden, zargeBezeichnung } from "@/lib/honig";
 
 // Sammelt alles, was in einer Lagerliste (PDF) steht: Gesamtbestand, wo was
@@ -261,10 +263,11 @@ export async function buchungsListeLaden(von: Date, bis: Date, erzeugnistypId: s
           datum: buchung.datum,
           menge: buchung.menge,
           anzahl: buchung.anzahl,
+          umlagern: istUmlagernGrund(buchung.grund),
           sorte: sorteMitZustand(buchung.sorteName, buchung.zustand),
           gebinde:
             buchung.eimerNummer !== null
-              ? `${buchung.gebindeName ?? "Eimer"} Nr. ${buchung.eimerNummer}`
+              ? `${buchung.gebindeName ?? "Eimer"} ${eimerBezeichnung({ nummer: buchung.eimerNummer, kennung: buchung.eimerKennung })}`
               : buchung.gebindeName,
           text: [
             buchung.grund,
@@ -275,8 +278,10 @@ export async function buchungsListeLaden(von: Date, bis: Date, erzeugnistypId: s
             .filter(Boolean)
             .join(" · "),
         }));
-      const zugang = aufGramm(buchungen.filter((b) => b.menge > 0).reduce((summe, b) => summe + b.menge, 0));
-      const abgang = aufGramm(buchungen.filter((b) => b.menge < 0).reduce((summe, b) => summe + b.menge, 0));
+      // Umlagern ändert den Bestand nicht und zählt nicht als Zu- oder Abgang.
+      const bewegt = buchungen.filter((b) => !b.umlagern);
+      const zugang = aufGramm(bewegt.filter((b) => b.menge > 0).reduce((summe, b) => summe + b.menge, 0));
+      const abgang = aufGramm(bewegt.filter((b) => b.menge < 0).reduce((summe, b) => summe + b.menge, 0));
       return {
         id: typ.id,
         name: typ.name,

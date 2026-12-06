@@ -9,7 +9,7 @@ import { LAENGE } from "@/lib/eingabe-grenzen";
 import { einrichtungNoetig, einrichtungscodePruefen, hauptzugangAnlegen } from "@/lib/hauptzugang";
 import { sitzungSetzen } from "@/lib/sitzung";
 import { pruefungMoeglich } from "@/lib/update";
-import { PASSWORT_MINDESTLAENGE } from "@/lib/testzugang";
+import { passwortRegelnPruefen } from "@/lib/passwort-regeln";
 
 // Felder gehen zurück ans Formular, damit sie nach einem Fehler stehen
 // bleiben. Passwörter und Code bewusst nicht.
@@ -53,9 +53,8 @@ export async function einrichten(_vorher: EinrichtenState, formData: FormData): 
   if (felder.benutzername.length < 2 || felder.benutzername.length > 40) {
     return { error: "Bitte einen Benutzernamen mit 2 bis 40 Zeichen wählen.", felder };
   }
-  if (passwort.length < PASSWORT_MINDESTLAENGE) {
-    return { error: `Das Passwort braucht mindestens ${PASSWORT_MINDESTLAENGE} Zeichen.`, felder };
-  }
+  const passwortFehler = passwortRegelnPruefen(passwort, felder.benutzername);
+  if (passwortFehler) return { error: passwortFehler, felder };
   if (passwort !== passwortWiederholung) {
     return { error: "Die beiden Passwörter stimmen nicht überein.", felder };
   }

@@ -105,14 +105,17 @@ export function SpeichernKnopf({
   children,
   sendetText = "Wird gespeichert …",
   className,
+  disabled = false,
 }: {
   children: React.ReactNode;
   sendetText?: string;
   className?: string;
+  /// Zusätzlich sperren, z.B. solange noch eine Pflichtwahl fehlt.
+  disabled?: boolean;
 }) {
   const { sendetGerade } = useContext(FormularKontext);
   return (
-    <Button type="submit" disabled={sendetGerade} className={className}>
+    <Button type="submit" disabled={sendetGerade || disabled} className={className}>
       {sendetGerade ? sendetText : children}
     </Button>
   );

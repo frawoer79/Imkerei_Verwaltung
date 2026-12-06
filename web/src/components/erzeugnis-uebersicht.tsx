@@ -3,12 +3,16 @@
 import Link from "next/link";
 import { heuteAlsInputWert } from "@/lib/datum";
 import { useEffect, useRef, useState } from "react";
-import { Button, Input, Label, SortierWahl, WahlChip, Zwischenkopf } from "@/components/ui";
+import { Button, Input, Label, Select, SortierWahl, WahlChip, Zwischenkopf } from "@/components/ui";
 import { GebindeNeuFelder, GebindeSymbol } from "@/components/gebinde";
 import { GEBINDE_ART_NAME, gebindeArt, gebindeGruppen, gebindeNameVoll, groesseKurz, loseName, type GebindeArt } from "@/lib/gebinde";
 import { euro, jeStueck, postenWert, preisFeld, preisFuer, wertSumme } from "@/lib/warenwert";
 import { bestaetigen } from "@/lib/bestaetigen";
 import { LagerortAuswahl } from "@/components/lagerort-auswahl";
+import { FeldTitel, Zaehler } from "@/components/zaehler";
+import { EtikettFenster, etikettMoeglich, type EtikettWahl } from "@/components/etikett-fenster";
+import { postenSchluessel } from "@/lib/etikett";
+import { AnsichtUmschalter, type Ansicht } from "@/components/ansicht-umschalter";
 import { VerkaufFelder } from "@/components/verkauf-felder";
 import { buchungErloes, istVerkaufBuchung } from "@/lib/verkauf";
 import { FormularFehler, SicheresFormular, SpeichernKnopf, type AktionsErgebnis } from "@/components/sicheres-formular";
@@ -16,6 +20,7 @@ import { kurzesDatum, runden } from "@/lib/honig";
 import { HONIG_ZUSTAENDE, sorteMitZustand, zustandText } from "@/lib/honig-zustand";
 import type { EimerAnzeige, ErzeugnisBestand, ErzeugnisBestandGruppe, LagerortAnzeige } from "@/lib/lager";
 import { postenGruppieren, useLagerOrdnung, type LagerOrdnung, type PostenGruppe } from "@/lib/lager-ordnung";
+import { eimerBezeichnung } from "@/lib/eimer-kennung-text";
 import { abfuellenAufteilen, glaeserVorschlag, istEimerGebinde, type EimerEinheit } from "@/lib/eimer";
 
 type BuchungsAktion = (formData: FormData) => Promise<AktionsErgebnis>;
@@ -71,9 +76,6 @@ export function istHonig(typ: { name: string } | null | undefined): boolean {
   return typ?.name.toLowerCase() === "honig";
 }
 
-function postenSchluessel(posten: ErzeugnisBestandGruppe): string {
-  return [posten.sorteId, posten.zustand, posten.gebindeId, posten.lagerortId].map((teil) => teil ?? "").join("|");
-}
 
 function stueckWort(gebindeName: string | null, anzahl: number): string {
   if (gebindeName && /glas/i.test(gebindeName)) return anzahl === 1 ? "Glas" : "Gläser";
@@ -97,67 +99,8 @@ function gruppenSumme(gruppe: PostenGruppe, ordnung: LagerOrdnung, einheit: stri
 const ORDNUNGEN: { wert: LagerOrdnung; name: string }[] = [
   { wert: "sorte", name: "Sorte" },
   { wert: "gebinde", name: "Gebinde" },
+  { wert: "lagerort", name: "Lagerort" },
 ];
-
-function FeldTitel({ children }: { children: React.ReactNode }) {
-  return <p className="mb-1.5 text-sm font-medium text-muted">{children}</p>;
-}
-
-// Stückzahl mit − und +, die Zahl lässt sich auch direkt eintippen.
-function Zaehler({
-  id,
-  name,
-  wert,
-  setWert,
-  min,
-  max,
-  beschriftung,
-}: {
-  id: string;
-  name: string;
-  wert: number;
-  setWert: (wert: number) => void;
-  min: number;
-  max?: number;
-  beschriftung: string;
-}) {
-  const begrenzen = (zahl: number) => Math.max(min, max === undefined ? zahl : Math.min(max, zahl));
-  return (
-    <div className="flex w-max items-stretch overflow-hidden rounded-lg border border-rand-bedienung">
-      <button
-        type="button"
-        aria-label={`${beschriftung}: eins weniger`}
-        onClick={() => setWert(begrenzen(wert - 1))}
-        disabled={wert <= min}
-        className="h-11 w-11 bg-background text-xl disabled:opacity-40"
-      >
-        −
-      </button>
-      <input
-        id={id}
-        name={name}
-        type="number"
-        inputMode="numeric"
-        min={min}
-        max={max}
-        step={1}
-        aria-label={beschriftung}
-        value={Number.isNaN(wert) ? "" : wert}
-        onChange={(event) => setWert(begrenzen(Math.round(Number(event.target.value) || 0)))}
-        className="w-16 bg-card text-center text-lg font-semibold tabular-nums outline-none [appearance:textfield] focus:ring-1 focus:ring-accent [&::-webkit-inner-spin-button]:appearance-none"
-      />
-      <button
-        type="button"
-        aria-label={`${beschriftung}: eins mehr`}
-        onClick={() => setWert(begrenzen(wert + 1))}
-        disabled={max !== undefined && wert >= max}
-        className="h-11 w-11 bg-background text-xl disabled:opacity-40"
-      >
-        +
-      </button>
-    </div>
-  );
-}
 
 // Datum: Vorgabe heute, nur auf Wunsch ein Datumsfeld.
 function DatumFeld({ idPrefix }: { idPrefix: string }) {
@@ -325,9 +268,14 @@ function postenTitel(posten: ErzeugnisBestandGruppe, einheit: string): string {
   return posten.gebindeName ?? loseName(einheit);
 }
 
-// `ohneSorte`: die Sorte steht schon in der Zwischenüberschrift.
-function postenUntertitel(posten: ErzeugnisBestandGruppe, ohneSorte = false): string {
-  return [ohneSorte ? null : posten.sorteName, zustandText(posten.zustand), posten.lagerortName]
+// `ordnung`: was schon in der Zwischenüberschrift steht (Sorte oder
+// Lagerort), fehlt in der Zeile.
+function postenUntertitel(posten: ErzeugnisBestandGruppe, ordnung?: LagerOrdnung): string {
+  return [
+    ordnung === "sorte" ? null : posten.sorteName,
+    zustandText(posten.zustand),
+    ordnung === "lagerort" ? null : posten.lagerortName,
+  ]
     .filter(Boolean)
     .join(" · ");
 }
@@ -366,13 +314,13 @@ function gewaehlteEinheiten(posten: ErzeugnisBestandGruppe, ids: string[], ohneA
   return [
     ...posten.eimer
       .filter((eimer) => ids.includes(eimer.id))
-      .map((eimer) => ({ eimerId: eimer.id, nummer: eimer.nummer, gewicht: eimer.gewicht })),
+      .map((eimer) => ({ eimerId: eimer.id, nummer: eimer.nummer, kennung: eimer.kennung, gewicht: eimer.gewicht })),
     ...Array.from({ length: ohneAnzahl }, () => ({ eimerId: null, nummer: null, gewicht: posten.gebindeInhalt ?? 0 })),
   ];
 }
 
-function eimerName(einheit: { nummer: number | null }): string {
-  return einheit.nummer === null ? "ohne Nummer" : `Nr. ${einheit.nummer}`;
+function eimerName(einheit: { nummer: number | null; kennung?: string | null }): string {
+  return eimerBezeichnung(einheit);
 }
 
 // Eimer zum Auslagern oder Abfüllen anhaken, mit Summe des echten Gewichts.
@@ -415,7 +363,7 @@ function EimerWahl({
                 }
                 className="h-5 w-5 shrink-0 accent-[var(--accent)]"
               />
-              <span className="shrink-0 font-semibold">Nr. {eimer.nummer}</span>
+              <span className="shrink-0 font-semibold">{eimerBezeichnung(eimer)}</span>
               <span className="min-w-0 flex-1 text-xs text-muted">{eimerInfo(eimer, einheit)}</span>
               <span className="shrink-0 font-semibold tabular-nums">
                 {mengeGenau(eimer.gewicht, einheit)} {einheit}
@@ -465,6 +413,8 @@ function AuslagernDialog({
   abfuellen,
   schliessen,
   warenwert = false,
+  modus = "aus",
+  startEimer = null,
 }: {
   typ: ErzeugnisBestand;
   posten: ErzeugnisBestandGruppe;
@@ -472,13 +422,17 @@ function AuslagernDialog({
   abfuellen: BuchungsAktion;
   schliessen: () => void;
   warenwert?: boolean;
+  /// Im Posten-Fenster eigener Reiter "Abfüllen", dann ohne Grund-Wahl.
+  modus?: "aus" | "abfuellen";
+  /// Nach dem Scan eines Eimer-Etiketts: dieser Eimer ist schon angehakt.
+  startEimer?: string | null;
 }) {
   const mitGebinde = posten.gebindeId !== null;
   const bestandStueck = Math.max(posten.anzahl ?? 0, 0);
   const bestandMenge = Math.max(posten.menge, 0);
   const einheit = typ.einheit;
 
-  const [grund, setGrund] = useState(GRUENDE_AUS[0]);
+  const [grund, setGrund] = useState(modus === "abfuellen" ? ABFUELLEN : GRUENDE_AUS[0]);
   const [anzahl, setAnzahl] = useState(1);
   const [mengeText, setMengeText] = useState("");
 
@@ -486,7 +440,6 @@ function AuslagernDialog({
     (gebinde) =>
       gebinde.id !== posten.gebindeId && (posten.gebindeInhalt === null || gebinde.inhalt < posten.gebindeInhalt),
   );
-  const abfuellenMoeglich = zielGebinde.length > 0;
   const istAbfuellen = grund === ABFUELLEN;
   const [ziele, setZiele] = useState<Record<string, number>>({});
   const [zielZustand, setZielZustand] = useState(posten.zustand ?? "");
@@ -504,7 +457,9 @@ function AuslagernDialog({
   // Einzeln geführte Eimer: statt einer Anzahl hakt man die Eimer an. Beim
   // Abfüllen schlägt die App aus deren Gewicht die Gläser vor.
   const einzeln = eimerEinzeln(typ, posten);
-  const [gewaehlt, setGewaehlt] = useState<string[]>([]);
+  const [gewaehlt, setGewaehlt] = useState<string[]>(
+    startEimer && posten.eimer.some((eimer) => eimer.id === startEimer) ? [startEimer] : []
+  );
   const [ohneAnzahl, setOhneAnzahl] = useState(0);
   const einheiten = gewaehlteEinheiten(posten, gewaehlt, ohneAnzahl);
   const gewaehltMenge = aufGramm(einheiten.reduce((summe, eintrag) => summe + eintrag.gewicht, 0));
@@ -563,7 +518,7 @@ function AuslagernDialog({
     knopf =
       einheiten.length === 0
         ? "Eimer wählen"
-        : `${einheiten.length === 1 && einheiten[0].nummer !== null ? `Eimer Nr. ${einheiten[0].nummer}` : `${einheiten.length} Eimer`} auslagern · ${mengeGenau(gewaehltMenge, einheit)} ${einheit}`;
+        : `${einheiten.length === 1 && einheiten[0].nummer !== null ? `Eimer ${eimerBezeichnung(einheiten[0])}` : `${einheiten.length} Eimer`} auslagern · ${mengeGenau(gewaehltMenge, einheit)} ${einheit}`;
     hinweis =
       einheiten.length === 0
         ? "Hak die Eimer an, die rausgehen."
@@ -654,13 +609,7 @@ function AuslagernDialog({
           </div>
         ))}
 
-      <GrundWahl
-        idPrefix="auslagern"
-        gruende={GRUENDE_AUS}
-        wahl={grund}
-        setWahl={setGrund}
-        zusatz={abfuellenMoeglich ? { wert: ABFUELLEN, text: "Abfüllen" } : undefined}
-      />
+      {modus === "aus" && <GrundWahl idPrefix="auslagern" gruende={GRUENDE_AUS} wahl={grund} setWahl={setGrund} />}
 
       {istVerkauf && <VerkaufFelder idPrefix="auslagern" vorschlag={erloesVorschlag} />}
 
@@ -725,6 +674,341 @@ function AuslagernDialog({
       </p>
       <FormularFehler />
       <SpeichernKnopf>{knopf}</SpeichernKnopf>
+    </SicheresFormular>
+  );
+}
+
+// Was sich mit einem Posten machen lässt. Ein Fenster für alles, oben die
+// Wahl als Chips: Auslagern, Abfüllen (wenn es kleinere Gebinde gibt),
+// Umlagern und Nachwiegen (nur Eimer ohne Einzelgewicht).
+type PostenModus = "aus" | "abfuellen" | "umlagern" | "nachwiegen" | "etikett";
+
+function postenModi(typ: ErzeugnisBestand, posten: ErzeugnisBestandGruppe): { wert: PostenModus; name: string }[] {
+  const abfuellenMoeglich = typ.gebinde.some(
+    (gebinde) =>
+      gebinde.id !== posten.gebindeId && (posten.gebindeInhalt === null || gebinde.inhalt < posten.gebindeInhalt),
+  );
+  return [
+    { wert: "aus" as const, name: "Auslagern" },
+    ...(abfuellenMoeglich ? [{ wert: "abfuellen" as const, name: "Abfüllen" }] : []),
+    { wert: "umlagern" as const, name: "Umlagern" },
+    ...(eimerEinzeln(typ, posten) && posten.ohneEinzelgewicht > 0
+      ? [{ wert: "nachwiegen" as const, name: "Nachwiegen" }]
+      : []),
+    ...(etikettMoeglich(posten) ? [{ wert: "etikett" as const, name: "Etikett" }] : []),
+  ];
+}
+
+function PostenFenster({
+  typ,
+  posten,
+  start,
+  lagerorte,
+  auslagern,
+  abfuellen,
+  umlagern,
+  nachwiegen,
+  schliessen,
+  warenwert,
+  etikettWahl,
+  imkerei,
+  startEimer,
+}: {
+  typ: ErzeugnisBestand;
+  posten: ErzeugnisBestandGruppe;
+  start: PostenModus;
+  etikettWahl: EtikettWahl;
+  imkerei: string | null;
+  /// Nach dem Scan eines Eimer-Etiketts: dieser Eimer ist vorgewählt.
+  startEimer?: string | null;
+  lagerorte: LagerortAnzeige[];
+  auslagern: BuchungsAktion;
+  abfuellen: BuchungsAktion;
+  umlagern: BuchungsAktion;
+  nachwiegen: BuchungsAktion;
+  schliessen: () => void;
+  warenwert: boolean;
+}) {
+  const modi = postenModi(typ, posten);
+  const [modus, setModus] = useState<PostenModus>(modi.some((eintrag) => eintrag.wert === start) ? start : "aus");
+  return (
+    <>
+      <div role="radiogroup" aria-label="Was möchtest du tun?" className="flex flex-wrap gap-2">
+        {modi.map((eintrag) => (
+          <WahlChip
+            key={eintrag.wert}
+            gruppe="posten-modus"
+            aktiv={modus === eintrag.wert}
+            onWahl={() => setModus(eintrag.wert)}
+          >
+            {eintrag.name}
+          </WahlChip>
+        ))}
+      </div>
+      {(modus === "aus" || modus === "abfuellen") && (
+        <AuslagernDialog
+          key={modus}
+          modus={modus}
+          typ={typ}
+          posten={posten}
+          auslagern={auslagern}
+          abfuellen={abfuellen}
+          schliessen={schliessen}
+          warenwert={warenwert}
+          startEimer={startEimer}
+        />
+      )}
+      {modus === "etikett" && (
+        <EtikettFenster typ={typ} posten={posten} wahl={etikettWahl} imkerei={imkerei} startEimer={startEimer} />
+      )}
+      {modus === "umlagern" && (
+        <UmlagernDialog typ={typ} posten={posten} lagerorte={lagerorte} umlagern={umlagern} schliessen={schliessen} />
+      )}
+      {modus === "nachwiegen" && (
+        <NachwiegenDialog typ={typ} posten={posten} nachwiegen={nachwiegen} schliessen={schliessen} />
+      )}
+    </>
+  );
+}
+
+// Umlagern: ein Posten (oder ein Teil davon) kommt an einen anderen
+// Lagerort. Vorgabe ist alles, z.B. 50 von 60 Gläsern geht über die Anzahl.
+// Liegt dort schon dasselbe, wird es mit dem Posten am Ziel zusammengeführt.
+function UmlagernDialog({
+  typ,
+  posten,
+  lagerorte,
+  umlagern,
+  schliessen,
+}: {
+  typ: ErzeugnisBestand;
+  posten: ErzeugnisBestandGruppe;
+  lagerorte: LagerortAnzeige[];
+  umlagern: BuchungsAktion;
+  schliessen: () => void;
+}) {
+  const mitGebinde = posten.gebindeId !== null;
+  const bestandStueck = Math.max(posten.anzahl ?? 0, 0);
+  const bestandMenge = Math.max(posten.menge, 0);
+  const einheit = typ.einheit;
+  const einzeln = eimerEinzeln(typ, posten);
+
+  const [anzahl, setAnzahl] = useState(bestandStueck);
+  const [mengeText, setMengeText] = useState(String(aufGramm(bestandMenge)));
+  const [gewaehlt, setGewaehlt] = useState<string[]>(posten.eimer.map((eimer) => eimer.id));
+  const [ohneAnzahl, setOhneAnzahl] = useState(posten.ohneEinzelgewicht);
+  const einheiten = gewaehlteEinheiten(posten, gewaehlt, ohneAnzahl);
+  const gewaehltMenge = aufGramm(einheiten.reduce((summe, eintrag) => summe + eintrag.gewicht, 0));
+
+  const ziele = lagerorte.filter((ort) => ort.id !== posten.lagerortId);
+  const [ziel, setZiel] = useState(ziele.length === 1 ? ziele[0].id : "");
+  const [zielBeruehrt, setZielBeruehrt] = useState(ziele.length === 1);
+  const zielName = lagerorte.find((ort) => ort.id === ziel)?.name ?? "";
+  const bereit = zielBeruehrt;
+
+  const menge = Number(mengeText.replace(",", "."));
+  const mengeZuViel = !mitGebinde && menge > bestandMenge + 0.0005;
+
+  // Was am Ziel schon liegt (gleiche Sorte, Zustand, Gebinde).
+  const amZiel =
+    ziel === NEU
+      ? undefined
+      : typ.posten.find(
+          (anderer) =>
+            anderer !== posten &&
+            anderer.sorteId === posten.sorteId &&
+            anderer.zustand === posten.zustand &&
+            anderer.gebindeId === posten.gebindeId &&
+            (anderer.lagerortId ?? "") === ziel,
+        );
+
+  const stueck = einzeln ? einheiten.length : anzahl;
+  const was = einzeln
+    ? `${stueck === 1 && einheiten[0]?.nummer != null ? `Eimer ${eimerBezeichnung(einheiten[0])}` : `${stueck} Eimer`} (${mengeGenau(gewaehltMenge, einheit)} ${einheit})`
+    : mitGebinde
+      ? stueckWort(posten.gebindeName, stueck) === "Stück"
+        ? `${stueck} × ${posten.gebindeName}`
+        : `${stueck} ${stueckWort(posten.gebindeName, stueck)}`
+      : `${mengeGenau(menge || 0, einheit)} ${einheit}`;
+  const leer = mitGebinde ? stueck === 0 : !(menge > 0);
+
+  let hinweis: string;
+  if (!bereit) {
+    hinweis = "Wähl, wohin es kommt.";
+  } else if (leer) {
+    hinweis = einzeln ? "Hak die Eimer an, die umziehen." : "Trag ein, wie viel umzieht.";
+  } else if (mengeZuViel) {
+    hinweis = `Auf Lager sind nur ${mengeGenau(bestandMenge, einheit)} ${einheit}.`;
+  } else {
+    const bleibt = mitGebinde ? bestandStueck - stueck : aufGramm(bestandMenge - menge);
+    const einzahl = stueck === 1 || !mitGebinde;
+    const teile = [
+      ziel === NEU
+        ? `${was} ${einzahl ? "kommt" : "kommen"} an den neuen Lagerort.`
+        : ziel === ""
+          ? `${was} ${einzahl ? "wird" : "werden"} ab jetzt ohne Lagerort geführt.`
+          : `${was} ${einzahl ? "kommt" : "kommen"} nach ${zielName}.`,
+    ];
+    if (amZiel) {
+      teile.push(
+        `Dort ${mitGebinde ? `${amZiel.anzahl === 1 ? "ist" : "sind"} schon ${amZiel.anzahl}` : `sind schon ${mengeGenau(amZiel.menge, einheit)} ${einheit}`}, das wird zusammengeführt.`,
+      );
+    }
+    teile.push(
+      (mitGebinde ? bleibt > 0 : bleibt >= 0.0005)
+        ? `Hier ${mitGebinde ? `${bleibt === 1 ? "bleibt" : "bleiben"} ${bleibt}` : `bleiben ${mengeGenau(bleibt, einheit)} ${einheit}`}.`
+        : "Hier ist danach nichts mehr.",
+    );
+    hinweis = teile.join(" ");
+  }
+
+  return (
+    <SicheresFormular action={umlagern} beiErfolg={schliessen} className="flex flex-col gap-4">
+      <PostenFelder typ={typ} posten={posten} />
+
+      {einzeln ? (
+        <EimerWahl
+          posten={posten}
+          einheit={einheit}
+          gewaehlt={gewaehlt}
+          ohneAnzahl={ohneAnzahl}
+          aendern={(ids, ohne) => {
+            setGewaehlt(ids);
+            setOhneAnzahl(ohne);
+          }}
+        />
+      ) : mitGebinde ? (
+        <div>
+          <FeldTitel>
+            Wie viele? <span className="font-normal">({bestandStueck} auf Lager)</span>
+          </FeldTitel>
+          <div className="flex flex-wrap items-center gap-3">
+            <Zaehler
+              id="umlagern-anzahl"
+              name="anzahl"
+              wert={anzahl}
+              setWert={setAnzahl}
+              min={1}
+              max={bestandStueck}
+              beschriftung="Anzahl"
+            />
+            {anzahl < bestandStueck && (
+              <button
+                type="button"
+                onClick={() => setAnzahl(bestandStueck)}
+                className="min-h-11 text-sm text-accent hover:underline"
+              >
+                Alle {bestandStueck}
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="w-40">
+          <Label htmlFor="umlagern-menge">Menge ({einheit})</Label>
+          <Input
+            id="umlagern-menge"
+            name="menge"
+            type="number"
+            step="0.001"
+            min="0"
+            max={bestandMenge}
+            inputMode="decimal"
+            required
+            value={mengeText}
+            onChange={(event) => setMengeText(event.target.value)}
+          />
+        </div>
+      )}
+
+      <div>
+        <FeldTitel>
+          Wohin? <span className="font-normal">(jetzt: {posten.lagerortName ?? "ohne Lagerort"})</span>
+        </FeldTitel>
+        {ziele.length > 8 ? (
+          <Select
+            aria-label="Neuer Lagerort"
+            value={zielBeruehrt ? ziel : "__leer__"}
+            onChange={(event) => {
+              setZiel(event.target.value);
+              setZielBeruehrt(true);
+            }}
+          >
+            <option value="__leer__" disabled>
+              Bitte wählen
+            </option>
+            {ziele.map((ort) => (
+              <option key={ort.id} value={ort.id}>
+                {ort.name}
+              </option>
+            ))}
+            {posten.lagerortId && <option value="">Ohne Lagerort</option>}
+            <option value={NEU}>+ Neuer Lagerort …</option>
+          </Select>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {ziele.map((ort) => (
+              <WahlChip
+                key={ort.id}
+                gruppe="umlagern-lagerort"
+                aktiv={zielBeruehrt && ziel === ort.id}
+                onWahl={() => {
+                  setZiel(ort.id);
+                  setZielBeruehrt(true);
+                }}
+              >
+                {ort.name}
+              </WahlChip>
+            ))}
+            {posten.lagerortId && (
+              <WahlChip
+                gruppe="umlagern-lagerort"
+                aktiv={zielBeruehrt && ziel === ""}
+                onWahl={() => {
+                  setZiel("");
+                  setZielBeruehrt(true);
+                }}
+              >
+                Keiner
+              </WahlChip>
+            )}
+            <WahlChip
+              gruppe="umlagern-lagerort"
+              aktiv={zielBeruehrt && ziel === NEU}
+              onWahl={() => {
+                setZiel(NEU);
+                setZielBeruehrt(true);
+              }}
+            >
+              + Lagerort
+            </WahlChip>
+          </div>
+        )}
+        {ziel === NEU ? (
+          <Input
+            name="zielNeuerLagerort"
+            aria-label="Name des neuen Lagerorts"
+            placeholder="z.B. Keller"
+            required
+            autoFocus
+            className="mt-2"
+          />
+        ) : (
+          <input type="hidden" name="zielLagerortId" value={ziel} />
+        )}
+      </div>
+
+      <DatumFeld idPrefix="umlagern" />
+
+      <p
+        className={`rounded-md px-3 py-2 text-sm ${
+          mengeZuViel ? "border border-gefahr-rand bg-gefahr-flaeche text-gefahr" : "bg-background text-muted"
+        }`}
+      >
+        {hinweis}
+      </p>
+      <FormularFehler />
+      <SpeichernKnopf disabled={!bereit || leer || mengeZuViel}>{leer ? "Umlagern" : `${was} umlagern`}</SpeichernKnopf>
     </SicheresFormular>
   );
 }
@@ -1001,7 +1285,7 @@ function EinlagernDialog({
                 ))}
               </div>
               <p className="mt-1.5 flex justify-between gap-2 text-sm text-muted">
-                <span>Jeder Eimer bekommt eine Nummer.</span>
+                <span>Jeder Eimer bekommt eine eigene Kennung.</span>
                 <span className="font-semibold tabular-nums text-foreground">
                   Zusammen {mengeGenau(gewichtSumme, einheit)} {einheit}
                 </span>
@@ -1221,7 +1505,7 @@ function LetzteBuchungen({ erzeugnistyp, loeschen }: { erzeugnistyp: ErzeugnisBe
                 buchung.grund,
                 sorteMitZustand(buchung.sorteName, buchung.zustand),
                 buchung.eimerNummer !== null
-                  ? `${buchung.gebindeName ?? "Eimer"} Nr. ${buchung.eimerNummer}`
+                  ? `${buchung.gebindeName ?? "Eimer"} ${eimerBezeichnung({ nummer: buchung.eimerNummer, kennung: buchung.eimerKennung })}`
                   : buchung.gebindeName && buchung.anzahl
                     ? `${Math.abs(buchung.anzahl)} × ${buchung.gebindeName}`
                     : null,
@@ -1299,9 +1583,9 @@ function WertZeile({ typ, posten }: { typ: ErzeugnisBestand; posten: ErzeugnisBe
   const wert = postenWert(posten, typ);
   if (!wert) return null;
   return (
-    <p className="text-xs leading-snug text-muted tabular-nums">
+    <span className="block text-xs leading-snug text-muted tabular-nums">
       {wert.rechnung} = <span className="font-semibold text-foreground">{euro(wert.wert)}</span>
-    </p>
+    </span>
   );
 }
 
@@ -1406,8 +1690,7 @@ type DialogZustand =
   | { art: "ein" }
   | { art: "neu" }
   | { art: "umbenennen" }
-  | { art: "aus"; schluessel: string }
-  | { art: "nachwiegen"; schluessel: string }
+  | { art: "posten"; schluessel: string; modus: PostenModus }
   | null;
 
 // Erzeugnis-Lager: ein Reiter je Erzeugnis, darin der Bestand als Liste von
@@ -1424,7 +1707,13 @@ export function ErzeugnisUebersicht({
   erzeugnisUmbenennen,
   erzeugnisLoeschen,
   nachwiegen,
+  umlagern,
   warenwert = false,
+  ansicht = "liste",
+  ansichtSetzen,
+  etikettWahl,
+  imkerei = null,
+  oeffnen = null,
 }: {
   erzeugnisse: ErzeugnisBestand[];
   lagerorte: LagerortAnzeige[];
@@ -1436,11 +1725,22 @@ export function ErzeugnisUebersicht({
   erzeugnisUmbenennen: BuchungsAktion;
   erzeugnisLoeschen: (id: string) => Promise<AktionsErgebnis>;
   nachwiegen: BuchungsAktion;
+  umlagern: BuchungsAktion;
   /// Warenwert zeigen (Einstellungen -> Lager). Aus = wie bisher.
   warenwert?: boolean;
+  /// Liste oder Kacheln, Kacheln nur am PC und Tablet (ab md).
+  ansicht?: Ansicht;
+  ansichtSetzen?: (wert: Ansicht) => Promise<void>;
+  /// Etiketten: gemerkte Felder und Größe, Name der Imkerei als Vorgabe.
+  etikettWahl: EtikettWahl;
+  imkerei?: string | null;
+  /// Nach dem Scan eines Etiketts: diesen Posten gleich öffnen.
+  oeffnen?: { erzeugnistypId: string; schluessel: string; eimerId: string | null } | null;
 }) {
-  const [aktivId, setAktivId] = useState(erzeugnisse[0]?.id ?? "");
-  const [dialog, setDialog] = useState<DialogZustand>(null);
+  const [aktivId, setAktivId] = useState(oeffnen?.erzeugnistypId ?? erzeugnisse[0]?.id ?? "");
+  const [dialog, setDialog] = useState<DialogZustand>(
+    oeffnen ? { art: "posten", schluessel: oeffnen.schluessel, modus: "aus" } : null
+  );
 
   const typ = erzeugnisse.find((eintrag) => eintrag.id === aktivId) ?? erzeugnisse[0] ?? null;
   const schliessen = () => setDialog(null);
@@ -1465,51 +1765,60 @@ export function ErzeugnisUebersicht({
     }
     setAktivId("");
   }
-  const auszulagern =
-    dialog?.art === "aus" && typ ? typ.posten.find((posten) => postenSchluessel(posten) === dialog.schluessel) : undefined;
-  const nachzuwiegen =
-    dialog?.art === "nachwiegen" && typ
-      ? typ.posten.find((posten) => postenSchluessel(posten) === dialog.schluessel)
-      : undefined;
+  const offenerPosten =
+    dialog?.art === "posten" && typ ? typ.posten.find((posten) => postenSchluessel(posten) === dialog.schluessel) : undefined;
   // Aufgeklappte Einzelgewichte je Posten.
   const [gewichteOffen, setGewichteOffen] = useState<string[]>([]);
   // Sortierung der Lagerliste, je Gerät gemerkt. Standard "sorte" wie bisher.
   const [ordnung, setOrdnung] = useLagerOrdnung();
 
-  function postenZeile(typ: ErzeugnisBestand, posten: ErzeugnisBestandGruppe, ohneSorte: boolean) {
+  function postenZeile(typ: ErzeugnisBestand, posten: ErzeugnisBestandGruppe) {
     const leer = posten.gebindeId ? (posten.anzahl ?? 0) <= 0 : posten.menge <= 0;
     const schluessel = postenSchluessel(posten);
     const einzeln = eimerEinzeln(typ, posten);
     const offen = einzeln && gewichteOffen.includes(schluessel);
     return (
       <li key={schluessel} className={offen ? "bg-background/60" : ""}>
-        <div className="flex items-center gap-2.5 px-3 py-2.5 sm:gap-3">
+        <div className={`relative flex items-center gap-2.5 px-3 py-2.5 sm:gap-3 ${leer ? "" : "hover:bg-background/60"}`}>
+          {/* Die ganze Zeile öffnet das Posten-Fenster (Auslagern, Abfüllen,
+              Umlagern, Nachwiegen). Der Knopf "Einzelne Eimer" liegt darüber. */}
+          {!leer && (
+            <button
+              type="button"
+              aria-label={`${[postenTitel(posten, typ.einheit), postenUntertitel(posten)].filter(Boolean).join(" · ")} bearbeiten`}
+              onClick={() => setDialog({ art: "posten", schluessel, modus: "aus" })}
+              className="absolute inset-0 h-full w-full cursor-pointer focus-visible:outline-2 focus-visible:outline-accent"
+            />
+          )}
           <SymbolKachel name={posten.gebindeName} />
           <div className="min-w-0 flex-1">
             <p className="font-semibold leading-snug">{postenTitel(posten, typ.einheit)}</p>
-            {postenUntertitel(posten, ohneSorte) && (
-              <p className="text-xs leading-snug text-muted">{postenUntertitel(posten, ohneSorte)}</p>
+            {postenUntertitel(posten, ordnung) && (
+              <p className="text-xs leading-snug text-muted">{postenUntertitel(posten, ordnung)}</p>
             )}
             {warenwert && <WertZeile typ={typ} posten={posten} />}
             {einzeln && (
-              <button
-                type="button"
-                aria-expanded={offen}
-                onClick={() =>
-                  setGewichteOffen((alt) =>
-                    offen ? alt.filter((eintrag) => eintrag !== schluessel) : [...alt, schluessel],
-                  )
-                }
-                className={`mt-1 inline-flex min-h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-medium text-accent ${
-                  offen ? "border-accent bg-card" : "border-rand-ruhig bg-card"
-                }`}
-              >
-                Gewichte
-                <span aria-hidden className={`inline-block transition-transform ${offen ? "-rotate-90" : "rotate-90"}`}>
-                  ▸
-                </span>
-              </button>
-            )}
+                <button
+                  type="button"
+                  aria-expanded={offen}
+                  onClick={() =>
+                    setGewichteOffen((alt) =>
+                      offen ? alt.filter((eintrag) => eintrag !== schluessel) : [...alt, schluessel],
+                    )
+                  }
+                  className={`relative z-10 mt-1 inline-flex min-h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-medium text-accent ${
+                    offen ? "border-accent bg-card" : "border-rand-ruhig bg-card"
+                  }`}
+                >
+                  Einzelne Eimer
+                  <span
+                    aria-hidden
+                    className={`inline-block transition-transform ${offen ? "-rotate-90" : "rotate-90"}`}
+                  >
+                    ▸
+                  </span>
+                </button>
+              )}
           </div>
           <div className={`shrink-0 text-right tabular-nums ${leer ? "text-gefahr" : ""}`}>
             {posten.gebindeId ? (
@@ -1525,15 +1834,9 @@ export function ErzeugnisUebersicht({
               </p>
             )}
           </div>
-          <Button
-            type="button"
-            variant="secondary"
-            groesse="mittel"
-            disabled={leer}
-            onClick={() => setDialog({ art: "aus", schluessel: postenSchluessel(posten) })}
-          >
-            Auslagern
-          </Button>
+          <span aria-hidden className={`w-3 shrink-0 text-lg text-muted ${leer ? "invisible" : ""}`}>
+            ›
+          </span>
         </div>
         {offen && (
           <div className="flex flex-col gap-1.5 border-t border-dashed border-border px-3 pb-3 pt-2 sm:pl-16">
@@ -1542,7 +1845,7 @@ export function ErzeugnisUebersicht({
                 key={eimer.id}
                 className="flex items-center gap-3 rounded-md border border-border bg-card px-3 py-1.5 text-sm"
               >
-                <span className="shrink-0 font-semibold">Nr. {eimer.nummer}</span>
+                <span className="shrink-0 font-semibold">{eimerBezeichnung(eimer)}</span>
                 <span className="min-w-0 flex-1 text-xs text-muted">{eimerInfo(eimer, typ.einheit)}</span>
                 <span className="shrink-0 font-semibold tabular-nums">
                   {mengeGenau(eimer.gewicht, typ.einheit)} {typ.einheit}
@@ -1561,7 +1864,7 @@ export function ErzeugnisUebersicht({
                   type="button"
                   variant="secondary"
                   groesse="mittel"
-                  onClick={() => setDialog({ art: "nachwiegen", schluessel })}
+                  onClick={() => setDialog({ art: "posten", schluessel, modus: "nachwiegen" })}
                 >
                   Nachwiegen
                 </Button>
@@ -1582,10 +1885,89 @@ export function ErzeugnisUebersicht({
     );
   }
 
-  // Posten nach Sorte oder Gebinde, je Gruppe mit Zwischenüberschrift.
+  // Kachel je Posten (PC und Tablet): ein Tipp öffnet das Posten-Fenster.
+  // Einzeln gewogene Eimer stehen mit Nummer und Gewicht direkt darin.
+  function postenKachel(typ: ErzeugnisBestand, posten: ErzeugnisBestandGruppe) {
+    const leer = posten.gebindeId ? (posten.anzahl ?? 0) <= 0 : posten.menge <= 0;
+    const schluessel = postenSchluessel(posten);
+    const einzeln = eimerEinzeln(typ, posten);
+    const untertitel = postenUntertitel(posten, ordnung);
+    return (
+      <li key={schluessel}>
+        <button
+          type="button"
+          disabled={leer}
+          onClick={() => setDialog({ art: "posten", schluessel, modus: "aus" })}
+          aria-label={`${[postenTitel(posten, typ.einheit), postenUntertitel(posten)].filter(Boolean).join(" · ")} bearbeiten`}
+          className="flex h-full w-full cursor-pointer flex-col gap-2 rounded-xl border border-border bg-card p-3 text-left hover:border-accent focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-default disabled:hover:border-border"
+        >
+          <span className="flex items-start gap-2.5">
+            <SymbolKachel name={posten.gebindeName} />
+            <span className="min-w-0 flex-1">
+              <span className="block font-semibold leading-snug">{postenTitel(posten, typ.einheit)}</span>
+              {untertitel && <span className="block text-xs leading-snug text-muted">{untertitel}</span>}
+            </span>
+          </span>
+          {einzeln && posten.eimer.length > 0 && (
+            <span className="flex flex-col gap-0.5 text-xs">
+              {posten.eimer.map((eimer) => (
+                <span key={eimer.id} className="flex justify-between gap-2">
+                  <span className="text-muted">{eimerBezeichnung(eimer)}</span>
+                  <span className="tabular-nums">
+                    {mengeGenau(eimer.gewicht, typ.einheit)} {typ.einheit}
+                  </span>
+                </span>
+              ))}
+              {posten.ohneEinzelgewicht > 0 && (
+                <span className="text-muted">{posten.ohneEinzelgewicht} ohne Einzelgewicht</span>
+              )}
+            </span>
+          )}
+          <span className={`mt-auto flex items-baseline justify-between gap-2 tabular-nums ${leer ? "text-gefahr" : ""}`}>
+            {posten.gebindeId ? (
+              <>
+                <span className="text-xl font-bold">{posten.anzahl}</span>
+                <span className={`text-sm ${einzeln ? "font-semibold" : "text-muted"}`}>
+                  {mengeGenau(posten.menge, typ.einheit)} {typ.einheit}
+                </span>
+              </>
+            ) : (
+              <span className="text-xl font-bold">
+                {mengeGenau(posten.menge, typ.einheit)} <span className="text-sm font-normal">{typ.einheit}</span>
+              </span>
+            )}
+          </span>
+          {warenwert && <WertZeile typ={typ} posten={posten} />}
+        </button>
+      </li>
+    );
+  }
+
+  // Dieselben Gruppen wie in der Liste, darunter die Posten als Kacheln.
+  function postenKacheln(typ: ErzeugnisBestand) {
+    const gruppen = postenGruppieren(typ.posten, ordnung, istHonig(typ), typ.einheit);
+    return (
+      <div className="flex flex-col gap-4">
+        {gruppen.map((gruppe) => (
+          <section key={gruppe.schluessel}>
+            <div className="mb-2 flex items-baseline gap-2 px-1">
+              <h3 className="flex-1 text-sm font-semibold">{gruppe.titel}</h3>
+              <span className="shrink-0 text-xs text-muted tabular-nums">
+                {gruppenSumme(gruppe, ordnung, typ.einheit) + (warenwert ? gruppenWert(gruppe, typ) : "")}
+              </span>
+            </div>
+            <ul className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-4">
+              {gruppe.posten.map((posten) => postenKachel(typ, posten))}
+            </ul>
+          </section>
+        ))}
+      </div>
+    );
+  }
+
+  // Posten nach Sorte, Gebinde oder Lagerort, je Gruppe mit Zwischenüberschrift.
   function postenListe(typ: ErzeugnisBestand) {
     const gruppen = postenGruppieren(typ.posten, ordnung, istHonig(typ), typ.einheit);
-    const ohneSorte = ordnung === "sorte";
     return (
       <ul className="rounded-xl border border-border bg-card">
         {gruppen.map((gruppe, index) => (
@@ -1596,7 +1978,7 @@ export function ErzeugnisUebersicht({
               erste={index === 0}
             />
             <ul className="divide-y divide-border">
-              {gruppe.posten.map((posten) => postenZeile(typ, posten, ohneSorte))}
+              {gruppe.posten.map((posten) => postenZeile(typ, posten))}
             </ul>
           </li>
         ))}
@@ -1663,15 +2045,28 @@ export function ErzeugnisUebersicht({
             <Button type="button" onClick={() => setDialog({ art: "ein" })} className="w-full sm:w-auto">
               + {typ.name} einlagern
             </Button>
-            {typ.posten.length > 1 && (
-              <SortierWahl gruppe="lager-ordnung" wert={ordnung} optionen={ORDNUNGEN} onWahl={setOrdnung} />
-            )}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              {typ.posten.length > 1 && (
+                <SortierWahl gruppe="lager-ordnung" wert={ordnung} optionen={ORDNUNGEN} onWahl={setOrdnung} />
+              )}
+              {ansichtSetzen && typ.posten.length > 0 && (
+                <div className="hidden md:block">
+                  <AnsichtUmschalter ansicht={ansicht} setzen={ansichtSetzen} />
+                </div>
+              )}
+            </div>
           </div>
 
           {typ.posten.length === 0 ? (
             <p className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted">
               Noch nichts auf Lager.
             </p>
+          ) : ansicht === "kacheln" ? (
+            <>
+              {/* Am Handy bleibt es bei der Liste. */}
+              <div className="md:hidden">{postenListe(typ)}</div>
+              <div className="hidden md:block">{postenKacheln(typ)}</div>
+            </>
           ) : (
             postenListe(typ)
           )}
@@ -1684,7 +2079,7 @@ export function ErzeugnisUebersicht({
       )}
 
       <p className="text-xs text-muted">
-        Sorten, Gebinde, „Eimer einzeln wiegen“ und Warenwert stellst du unter{" "}
+        Sorten, Gebinde und Warenwert stellst du unter{" "}
         <Link href="/einstellungen/lager" className="text-accent hover:underline">
           Einstellungen → Lager
         </Link>{" "}
@@ -1714,26 +2109,30 @@ export function ErzeugnisUebersicht({
       )}
       {typ && (
         <LagerDialog
-          offen={Boolean(auszulagern)}
+          offen={Boolean(offenerPosten)}
           schliessen={schliessen}
-          titel="Auslagern"
-          untertitel={auszulagern ? [postenTitel(auszulagern, typ.einheit), postenUntertitel(auszulagern)].filter(Boolean).join(" · ") : undefined}
-          symbol={auszulagern ? <SymbolKachel name={auszulagern.gebindeName} /> : undefined}
+          titel={offenerPosten ? postenTitel(offenerPosten, typ.einheit) : ""}
+          untertitel={offenerPosten ? postenUntertitel(offenerPosten) : undefined}
+          symbol={offenerPosten ? <SymbolKachel name={offenerPosten.gebindeName} /> : undefined}
         >
-          {auszulagern && (
-            <AuslagernDialog typ={typ} posten={auszulagern} auslagern={auslagern} abfuellen={abfuellen} schliessen={schliessen} warenwert={warenwert} />
+          {offenerPosten && dialog?.art === "posten" && (
+            <PostenFenster
+              key={dialog.schluessel}
+              typ={typ}
+              posten={offenerPosten}
+              start={dialog.modus}
+              lagerorte={lagerorte}
+              auslagern={auslagern}
+              abfuellen={abfuellen}
+              umlagern={umlagern}
+              nachwiegen={nachwiegen}
+              schliessen={schliessen}
+              warenwert={warenwert}
+              etikettWahl={etikettWahl}
+              imkerei={imkerei}
+              startEimer={oeffnen?.schluessel === dialog.schluessel ? oeffnen.eimerId : null}
+            />
           )}
-        </LagerDialog>
-      )}
-      {typ && (
-        <LagerDialog
-          offen={Boolean(nachzuwiegen)}
-          schliessen={schliessen}
-          titel="Nachwiegen"
-          untertitel={nachzuwiegen ? [postenTitel(nachzuwiegen, typ.einheit), postenUntertitel(nachzuwiegen)].filter(Boolean).join(" · ") : undefined}
-          symbol={nachzuwiegen ? <SymbolKachel name={nachzuwiegen.gebindeName} /> : undefined}
-        >
-          {nachzuwiegen && <NachwiegenDialog typ={typ} posten={nachzuwiegen} nachwiegen={nachwiegen} schliessen={schliessen} />}
         </LagerDialog>
       )}
     </div>

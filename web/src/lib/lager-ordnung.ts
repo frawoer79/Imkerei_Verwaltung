@@ -1,17 +1,18 @@
 // Ordnung der Lagerliste (Lager -> Erzeugnisse): nach Sorte (wie bisher)
-// oder nach Gebinde. Die Wahl merkt sich jedes Gerät.
+// oder nach Gebinde oder Lagerort. Die Wahl merkt sich jedes Gerät.
 import { useSyncExternalStore } from "react";
 import { GEBINDE_ART_NAME, GEBINDE_ARTEN, gebindeArt, loseName } from "@/lib/gebinde";
 import type { ErzeugnisBestandGruppe } from "@/lib/lager";
 
-export type LagerOrdnung = "sorte" | "gebinde";
+export type LagerOrdnung = "sorte" | "gebinde" | "lagerort";
 
 const SCHLUESSEL = "lager-ordnung";
 const EREIGNIS = "lager-ordnung";
 
 function lesen(): LagerOrdnung {
   try {
-    return localStorage.getItem(SCHLUESSEL) === "gebinde" ? "gebinde" : "sorte";
+    const wert = localStorage.getItem(SCHLUESSEL);
+    return wert === "gebinde" || wert === "lagerort" ? wert : "sorte";
   } catch {
     // Ohne Speicher (privates Fenster) bleibt es beim Standard.
     return "sorte";
@@ -66,7 +67,8 @@ function gebindeGruppe(
 
 // Die Posten kommen vom Server schon nach Sorte sortiert (lib/lager.ts),
 // "sorte" behält diese Reihenfolge. "gebinde": Gruppe, große Gebinde vor
-// kleinen, dann wie bisher.
+// kleinen, dann wie bisher. "lagerort": Lagerorte nach Namen, ohne Lagerort
+// zuletzt, darin nach Sorte wie bisher.
 export function postenGruppieren(
   posten: ErzeugnisBestandGruppe[],
   ordnung: LagerOrdnung,
@@ -77,7 +79,17 @@ export function postenGruppieren(
   const liste =
     ordnung === "sorte"
       ? posten
-      : posten
+      : ordnung === "lagerort"
+        ? posten
+            .map((eintrag, index) => ({ eintrag, index }))
+            .sort(
+              (a, b) =>
+                Number(a.eintrag.lagerortName === null) - Number(b.eintrag.lagerortName === null) ||
+                (a.eintrag.lagerortName ?? "").localeCompare(b.eintrag.lagerortName ?? "") ||
+                a.index - b.index,
+            )
+            .map(({ eintrag }) => eintrag)
+        : posten
           .map((eintrag, index) => ({ eintrag, index, gruppe: gebindeGruppe(eintrag, honig, einheit) }))
           .sort(
             (a, b) =>
@@ -91,7 +103,9 @@ export function postenGruppieren(
     const { schluessel, titel, rang } =
       ordnung === "sorte"
         ? { schluessel: `s:${eintrag.sorteId ?? ""}`, titel: eintrag.sorteName ?? "Ohne Sorte", rang: 0 }
-        : gebindeGruppe(eintrag, honig, einheit);
+        : ordnung === "lagerort"
+          ? { schluessel: `l:${eintrag.lagerortId ?? ""}`, titel: eintrag.lagerortName ?? "Ohne Lagerort", rang: 0 }
+          : gebindeGruppe(eintrag, honig, einheit);
     const gruppe = gruppen.get(schluessel) ?? { schluessel, titel, rang, posten: [], menge: 0, anzahl: 0 };
     gruppe.posten.push(eintrag);
     gruppe.menge = Math.round((gruppe.menge + eintrag.menge) * 1000) / 1000;

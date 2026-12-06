@@ -14,6 +14,22 @@ So sieht ein Abschnitt aus:
 
 Neue Abschnitte kommen oben hin.
 
+## 1.3.0 (Sicherheitsupdate)
+
+- **Vor dem Update wichtig:** Nach dem Update fragt die App den Admin einmal nach dem E-Mail-Versand (mit Testmail) und nach einer eigenen Konto-E-Mail, die per Code bestätigt wird. Erst danach geht es weiter. Halte die Zugangsdaten deines Mailservers bereit. Ohne Mail hilft im Notfall weiter `scripts/hauptzugang-zuruecksetzen.mjs`.
+- Sicherheitsupdate: Next.js 16.4.6 statt 16.3.8, dazu neuere Fassungen von Nodemailer und zwei Hilfspaketen. Next.js 16.3.8 hatte Lücken, über die sich die App ohne Anmeldung angreifen ließ.
+- Kleinigkeiten: Der Knopf zum Auswählen einer Datei ist deutlicher zu erkennen, auch im dunklen Design. Beschriftungen der Knöpfe brechen am Handy sauberer um. Zugeklappte Saisons im Verlauf eines Volkes bleiben auf dem Gerät zu.
+- Fütterung: Die Menge lässt sich in Litern oder Kilogramm eintragen, neu sind Zuckerwasser 0,7:1 und 2:1. Die Stockkarte zeigt dazu die Zuckermenge als Näherung, damit Fütterungen vergleichbar sind. Bei Zuckerwasser in Kilogramm gilt die Zuckermenge selbst. Der BeeInTouch-Import übernimmt Liter-Angaben jetzt in die Felder statt in die Notiz.
+- Neu unter Einstellungen: **Import aus BeeInTouch**. Du lädst die Stockkarten als PDF hoch (eine je Volk), siehst vorab, was angelegt wird, und die App übernimmt Durchschauen, Fütterungen, Behandlungen, Honigernten, Varroakontrollen und auf Wunsch die Königin. Die Einträge lassen sich einem Helfer zuschreiben. Derselbe Import lässt sich gefahrlos wiederholen, nichts wird doppelt angelegt.
+- Fotos verkleinert jetzt ein eigener kurzer Prozess statt der App selbst. Stürzt das Verkleinern einmal ab, läuft die App weiter.
+- Passwort ändern und "Passwort vergessen" gibt es jetzt für alle Konten, auch für den Admin. Passwörter brauchen mindestens 8 Zeichen und dürfen keine Allerweltspasswörter sein. Nach dem Ändern werden alle anderen Geräte abgemeldet.
+- Helfer bestätigen eine neue E-Mail-Adresse per Link. Die alte Adresse bekommt einen Hinweis.
+- Lager: Ein Tipp auf einen Posten öffnet ein Fenster mit Auslagern, Abfüllen, Umlagern und Nachwiegen. Umlagern bringt Ware an einen anderen Lagerort, auch als Teilmenge.
+- Lager: Am PC und Tablet gibt es neben der Liste eine Kachelansicht. Die Liste lässt sich auch nach Lagerort sortieren.
+- Lager: Jeder Eimer hat eine eigene, lesbare Kennung wie FRÜ-2026-003. Ältere Eimer bekommen sie beim ersten Öffnen des Lagers.
+- Etiketten mit QR-Code für Eimer und Hobbocks, in drei Größen. Erstellte Etiketten liegen unter Dokumente → Etiketten zum späteren Drucken. Der QR-Code öffnet den Posten im Lager.
+- Danke an Patrick Dathe für das Next.js-Update, den BeeInTouch-Import, die Fütterung in Litern oder Kilogramm, die Kleinigkeiten an der Oberfläche und das Foto-Verkleinern.
+
 ## 1.2.1
 
 - Die Anleitung beschreibt jetzt den Wabenbestand: Waben beim Anlegen eines Volkes, Nachtragen bei älteren Völkern, Waben geben und entnehmen in der Durchsicht. Mit neuen Bildern.

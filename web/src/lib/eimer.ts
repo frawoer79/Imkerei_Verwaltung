@@ -9,7 +9,7 @@ export function istEimerGebinde(name: string | null | undefined): boolean {
 
 // Ein Eimer beim Auslagern oder Abfüllen: einzeln geführt (mit Nummer) oder
 // einer der älteren Eimer ohne Einzelgewicht, die mit dem Nennwert zählen.
-export type EimerEinheit = { eimerId: string | null; nummer: number | null; gewicht: number };
+export type EimerEinheit = { eimerId: string | null; nummer: number | null; kennung?: string | null; gewicht: number };
 
 export type EimerAnteil = EimerEinheit & { entnommen: number; rest: number };
 

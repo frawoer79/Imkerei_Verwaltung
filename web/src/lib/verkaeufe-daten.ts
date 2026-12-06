@@ -1,3 +1,4 @@
+import { eimerBezeichnung } from "@/lib/eimer-kennung-text";
 import { prisma } from "@/lib/prisma";
 import { datumAlsInputWert } from "@/lib/datum";
 import { zustandText } from "@/lib/honig-zustand";
@@ -69,7 +70,7 @@ export async function verkaeufeLaden(): Promise<VerkaufZeile[]> {
             gebindeId: true,
             gebinde: { select: { name: true } },
             zustand: true,
-            eimer: { select: { nummer: true } },
+            eimer: { select: { nummer: true, kennung: true } },
             lagerort: { select: { name: true } },
           },
         },
@@ -119,7 +120,7 @@ export async function verkaeufeLaden(): Promise<VerkaufZeile[]> {
         zusatz:
           [
             zustandText(buchung.zustand),
-            buchung.eimer ? `Eimer Nr. ${buchung.eimer.nummer}` : null,
+            buchung.eimer ? `Eimer ${eimerBezeichnung(buchung.eimer)}` : null,
             buchung.lagerort?.name,
             grundZusatz,
           ]

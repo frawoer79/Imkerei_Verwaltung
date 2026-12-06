@@ -4,8 +4,9 @@
 // Aufruf auf dem Server im Installationsordner:
 //   docker compose exec app node scripts/hauptzugang-zuruecksetzen.mjs
 //   docker compose restart app
-// Wirkt nicht, wenn die Zugangsdaten aus ANMELDUNG_BENUTZERNAME/
-// ANMELDUNG_PASSWORT kommen - die gelten immer vorrangig.
+// Kommen die Zugangsdaten aus ANMELDUNG_BENUTZERNAME/ANMELDUNG_PASSWORT,
+// gilt danach wieder das Passwort aus ANMELDUNG_PASSWORT (ein in der App
+// geändertes Passwort ist dann weg). Neustart ist dort nicht nötig.
 import pg from "pg";
 
 const client = new pg.Client({ connectionString: process.env.DATABASE_URL });

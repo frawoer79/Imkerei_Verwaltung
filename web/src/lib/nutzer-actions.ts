@@ -1,19 +1,28 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { basisPrisma } from "@/lib/datenbank";
-import { aktuellesKonto, istAdmin } from "@/lib/konto";
-import { passwortHashen, passwortPasstZuHash } from "@/lib/anmeldung";
+import { istAdmin } from "@/lib/konto";
+import { ADMIN_KONTO, passwortHashen } from "@/lib/anmeldung";
 import { sitzungSetzen } from "@/lib/sitzung";
 import { anmeldenameVergeben, NUTZER_PASSWORT_MINDESTLAENGE, nutzerKonto } from "@/lib/nutzer";
 import {
   helferEmailPruefen,
-  helferZuResetToken,
+  kontoZuResetToken,
   resetLinkAnfordern,
+  emailGeaendertHinweisSenden,
+  helferMailBereit,
+  helferZuEmailToken,
+  resetTokenHash,
   zugangsMailSenden,
   zuruecksetzenHinweisSenden,
 } from "@/lib/helfer-mail";
+import { besucherAdresse } from "@/lib/demo";
+import { passwortRegelnPruefen } from "@/lib/passwort-regeln";
+import type { PasswortAendernState } from "@/lib/passwort-actions";
 
 // Server-Aktionen rund um die Helfer-Zugänge (siehe lib/nutzer.ts). Anlegen,
 // Zurücksetzen, Sperren und Entfernen darf nur der Admin - jede Aktion prüft
@@ -63,8 +72,9 @@ export async function helferAnlegen(
   const { email } = emailErgebnis;
   if (await anmeldenameVergeben(name)) return { error: "Dieser Name ist schon vergeben." };
 
+  let neu;
   try {
-    await basisPrisma.nutzer.create({
+    neu = await basisPrisma.nutzer.create({
       data: {
         name,
         nameKlein: name.toLowerCase(),
@@ -80,7 +90,9 @@ export async function helferAnlegen(
   }
   revalidatePath(VERWALTUNG_PFAD);
   const mail =
-    email && formData.get("mailSenden") === "ja" ? { an: email, ...(await zugangsMailSenden({ name, email })) } : null;
+    email && formData.get("mailSenden") === "ja"
+      ? { an: email, ...(await zugangsMailSenden({ id: neu.id, name, email, emailBestaetigtAm: null })) }
+      : null;
   return { error: null, erfolg: { name, passwort, mail } };
 }
 
@@ -128,13 +140,35 @@ export async function helferEmailSpeichern(
   await nurAdmin();
   const ergebnis = helferEmailPruefen((formData.get("email") ?? "").toString());
   if ("fehler" in ergebnis) return { error: ergebnis.fehler };
-  // Neue Adresse: ein Link an die alte gilt nicht mehr.
-  await basisPrisma.nutzer.update({
+  const vorher = await basisPrisma.nutzer.findUnique({ where: { id: nutzerId } });
+  if (!vorher) return { error: "Diesen Helfer gibt es nicht mehr." };
+  if ((vorher.email ?? "").toLowerCase() === (ergebnis.email ?? "").toLowerCase()) {
+    return { error: null, meldung: "Unverändert." };
+  }
+  // Neue Adresse gilt erst nach Bestätigung durch den Helfer. Offene Links
+  // (Passwort vergessen, Bestätigung der alten Adresse) gelten nicht mehr.
+  const nutzer = await basisPrisma.nutzer.update({
     where: { id: nutzerId },
-    data: { email: ergebnis.email, resetTokenHash: null, resetGueltigBis: null },
+    data: {
+      email: ergebnis.email,
+      emailBestaetigtAm: null,
+      emailTokenHash: null,
+      emailTokenGueltigBis: null,
+      resetTokenHash: null,
+      resetGueltigBis: null,
+    },
   });
   revalidatePath(VERWALTUNG_PFAD);
-  return { error: null, meldung: ergebnis.email ? "Gespeichert." : "Adresse entfernt." };
+  if (vorher.email && vorher.emailBestaetigtAm) {
+    await emailGeaendertHinweisSenden({ name: vorher.name, email: vorher.email });
+  }
+  if (!nutzer.email) return { error: null, meldung: "Adresse entfernt." };
+  if (!(await helferMailBereit())) {
+    return { error: null, meldung: "Gespeichert. Bestätigen kann der Helfer, sobald der E-Mail-Versand eingerichtet ist." };
+  }
+  const { fehler } = await zugangsMailSenden({ ...nutzer, email: nutzer.email });
+  if (fehler) return { error: `Gespeichert, aber die Bestätigungsmail ging nicht raus: ${fehler}.` };
+  return { error: null, meldung: `Gespeichert. ${nutzer.name} bekommt einen Link zum Bestätigen.` };
 }
 
 // Link zur App (noch einmal) schicken, z.B. wenn die erste Mail nicht ankam.
@@ -142,7 +176,7 @@ export async function helferZugangsMailSenden(nutzerId: string): Promise<HelferE
   await nurAdmin();
   const nutzer = await basisPrisma.nutzer.findUnique({ where: { id: nutzerId } });
   if (!nutzer?.email) return { error: "Für diesen Helfer ist keine E-Mail-Adresse hinterlegt." };
-  const { fehler } = await zugangsMailSenden({ name: nutzer.name, email: nutzer.email });
+  const { fehler } = await zugangsMailSenden({ ...nutzer, email: nutzer.email });
   if (fehler) return { error: `Mail ging nicht raus: ${fehler}.` };
   return { error: null, meldung: `Link an ${nutzer.email} geschickt.` };
 }
@@ -171,56 +205,45 @@ export async function helferEntfernen(nutzerId: string) {
   revalidatePath(VERWALTUNG_PFAD);
 }
 
-// --- Eigenes Passwort ändern (Helfer) ---------------------------------------
-
-export type PasswortAendernState = { error: string | null; gespeichert?: boolean };
-
-export async function eigenesPasswortAendern(
-  _vorherigerZustand: PasswortAendernState,
-  formData: FormData,
-): Promise<PasswortAendernState> {
-  const konto = await aktuellesKonto();
-  if (konto?.art !== "nutzer") return { error: "Nur Helfer ändern ihr Passwort hier." };
-
-  const bisher = (formData.get("bisher") ?? "").toString();
-  const neu = (formData.get("passwort") ?? "").toString();
-  const wiederholung = (formData.get("passwortWiederholung") ?? "").toString();
-
-  const nutzer = await basisPrisma.nutzer.findUnique({ where: { id: konto.nutzerId } });
-  if (!nutzer || !passwortPasstZuHash(bisher, nutzer.passwortHash)) {
-    return { error: "Das bisherige Passwort stimmt nicht." };
-  }
-  if (neu.length < NUTZER_PASSWORT_MINDESTLAENGE) {
-    return { error: `Das neue Passwort braucht mindestens ${NUTZER_PASSWORT_MINDESTLAENGE} Zeichen.` };
-  }
-  if (neu !== wiederholung) return { error: "Die beiden neuen Passwörter stimmen nicht überein." };
-  if (neu === bisher) return { error: "Bitte ein anderes Passwort als das bisherige wählen." };
-
-  // Andere Geräte abmelden, dieses gleich wieder anmelden (neues Cookie, das
-  // nach dem Stichtag ausgestellt ist).
-  const warStartpasswort = nutzer.passwortAendern;
-  await basisPrisma.nutzer.update({
-    where: { id: nutzer.id },
-    data: { passwortHash: passwortHashen(neu), passwortAendern: false, sitzungenGueltigAb: new Date() },
-  });
-  await sitzungSetzen(nutzerKonto(nutzer.id));
-
-  if (warStartpasswort) redirect("/");
-  return { error: null, gespeichert: true };
-}
-
 // --- Passwort vergessen (ohne Anmeldung) -------------------------------------
 
 export type PasswortVergessenState = { error: string | null; gesendet?: boolean };
 
-// Antwortet immer gleich, ob es den Namen gibt oder nicht.
+// Höchstens so viele Anfragen je Internetadresse in 15 Minuten. Bremst Bots,
+// die viele Namen durchprobieren oder Mails auslösen wollen. Nur im
+// Arbeitsspeicher, ein Neustart setzt es zurück.
+const ANFRAGEN_JE_ADRESSE = 5;
+const ANFRAGEN_FENSTER_MS = 15 * 60 * 1000;
+const anfragen = new Map<string, number[]>();
+
+function anfrageErlaubt(adresse: string): boolean {
+  const jetzt = Date.now();
+  if (anfragen.size > 1000) anfragen.clear();
+  const zeiten = (anfragen.get(adresse) ?? []).filter((zeit) => jetzt - zeit < ANFRAGEN_FENSTER_MS);
+  if (zeiten.length >= ANFRAGEN_JE_ADRESSE) {
+    anfragen.set(adresse, zeiten);
+    return false;
+  }
+  zeiten.push(jetzt);
+  anfragen.set(adresse, zeiten);
+  return true;
+}
+
+// Antwortet immer gleich und gleich schnell, ob es den Namen gibt oder nicht:
+// Nachschlagen und Mailversand laufen erst nach der Antwort (after). Sonst
+// verriete die längere Wartezeit, dass hier ein Helfer mit Adresse existiert.
+// Auch zu viele Anfragen bekommen dieselbe Antwort, nur ohne Mail.
 export async function passwortVergessenAnfordern(
   _vorherigerZustand: PasswortVergessenState,
   formData: FormData,
 ): Promise<PasswortVergessenState> {
-  const benutzername = (formData.get("benutzername") ?? "").toString();
+  const benutzername = (formData.get("benutzername") ?? "").toString().slice(0, 100);
   if (!benutzername.trim()) return { error: "Bitte deinen Benutzernamen eingeben." };
-  await resetLinkAnfordern(benutzername);
+  if (anfrageErlaubt(besucherAdresse(await headers()))) {
+    after(() =>
+      resetLinkAnfordern(benutzername).catch(() => console.error("Passwort vergessen: Anfrage konnte nicht bearbeitet werden.")),
+    );
+  }
   return { error: null, gesendet: true };
 }
 
@@ -229,28 +252,52 @@ export async function passwortPerLinkSetzen(
   _vorherigerZustand: PasswortAendernState,
   formData: FormData,
 ): Promise<PasswortAendernState> {
-  const nutzer = await helferZuResetToken(token);
-  if (!nutzer) return { error: "Der Link ist abgelaufen oder wurde schon benutzt. Fordere einen neuen an." };
+  const ungueltig = { error: "Der Link ist abgelaufen oder wurde schon benutzt. Fordere einen neuen an." };
+  const konto = await kontoZuResetToken(token);
+  if (!konto) return ungueltig;
 
   const neu = (formData.get("passwort") ?? "").toString();
   const wiederholung = (formData.get("passwortWiederholung") ?? "").toString();
-  if (neu.length < NUTZER_PASSWORT_MINDESTLAENGE) {
-    return { error: `Das neue Passwort braucht mindestens ${NUTZER_PASSWORT_MINDESTLAENGE} Zeichen.` };
-  }
+  const regelFehler = passwortRegelnPruefen(neu, konto.name);
+  if (regelFehler) return { error: regelFehler };
   if (neu !== wiederholung) return { error: "Die beiden Passwörter stimmen nicht überein." };
 
-  // Link verbrauchen, alle Geräte abmelden, dieses gleich anmelden.
-  await basisPrisma.nutzer.update({
-    where: { id: nutzer.id },
-    data: {
-      passwortHash: passwortHashen(neu),
-      passwortAendern: false,
-      sitzungenGueltigAb: new Date(),
-      resetTokenHash: null,
-      resetGueltigBis: null,
-      letzteAnmeldung: new Date(),
-    },
-  });
-  await sitzungSetzen(nutzerKonto(nutzer.id));
+  // Link verbrauchen, alle Geräte abmelden, dieses gleich anmelden. Die
+  // Bedingung auf den Link sorgt dafür, dass er auch bei zwei gleichzeitigen
+  // Klicks nur einmal wirkt.
+  const jetzt = new Date();
+  const passwortHash = passwortHashen(neu);
+  const linkGilt = { resetTokenHash: resetTokenHash(token), resetGueltigBis: { gt: jetzt } };
+  const verbraucht = { resetTokenHash: null, resetGueltigBis: null };
+  if (konto.art === "admin") {
+    const { count } = await basisPrisma.hauptzugang.updateMany({
+      where: { id: "standard", ...linkGilt },
+      data: { passwortHash, passwortGeaendertAm: jetzt, sitzungenGueltigAb: jetzt, ...verbraucht },
+    });
+    if (count === 0) return ungueltig;
+    await sitzungSetzen(ADMIN_KONTO);
+  } else {
+    const { count } = await basisPrisma.nutzer.updateMany({
+      where: { id: konto.id, aktiv: true, ...linkGilt },
+      data: { passwortHash, passwortAendern: false, sitzungenGueltigAb: jetzt, letzteAnmeldung: jetzt, ...verbraucht },
+    });
+    if (count === 0) return ungueltig;
+    await sitzungSetzen(nutzerKonto(konto.id));
+  }
   redirect("/");
+}
+
+// --- Adresse bestätigen (Link aus der Mail, ohne Anmeldung) ------------------
+
+export type EmailBestaetigenState = { error: string | null; bestaetigt?: boolean };
+
+export async function helferEmailBestaetigen(token: string): Promise<EmailBestaetigenState> {
+  const helfer = await helferZuEmailToken(token);
+  if (!helfer) return { error: "Der Link ist abgelaufen oder wurde schon benutzt." };
+  const { count } = await basisPrisma.nutzer.updateMany({
+    where: { id: helfer.id, email: helfer.email, emailTokenHash: resetTokenHash(token) },
+    data: { emailBestaetigtAm: new Date(), emailTokenHash: null, emailTokenGueltigBis: null },
+  });
+  if (count === 0) return { error: "Der Link ist abgelaufen oder wurde schon benutzt." };
+  return { error: null, bestaetigt: true };
 }

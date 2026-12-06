@@ -6,7 +6,6 @@ import { istHonig } from "@/components/erzeugnis-uebersicht";
 import { GebindeNeuFelder, GebindeSymbol } from "@/components/gebinde";
 import { FormularFehler, SicheresFormular, SpeichernKnopf, type AktionsErgebnis } from "@/components/sicheres-formular";
 import { bestaetigen } from "@/lib/bestaetigen";
-import { istEimerGebinde } from "@/lib/eimer";
 import { jeStueck, preisFeld } from "@/lib/warenwert";
 import { GEBINDE_ART_NAME, gebindeGruppen, groesseKurz, loseName, type GebindeArt } from "@/lib/gebinde";
 
@@ -263,40 +262,6 @@ function SortenVerwaltung({
   );
 }
 
-// Schalter "Eimer einzeln wiegen" je Erzeugnis.
-function EimerSchalter({
-  erzeugnistyp,
-  setzen,
-}: {
-  erzeugnistyp: ErzeugnisStamm;
-  setzen: (erzeugnistypId: string, an: boolean) => Promise<void>;
-}) {
-  const [an, setAnSofort] = useOptimistic(erzeugnistyp.eimerEinzeln);
-  const [, starten] = useTransition();
-  return (
-    <div className="flex items-start gap-3 border-t border-border p-4">
-      <div className="min-w-0 flex-1">
-        <h3 className="font-semibold">Eimer einzeln wiegen</h3>
-        <p className="text-xs text-muted">
-          Für Eimer und Hobbocks das echte Gewicht je Eimer führen, z.B. für die Bio-Kontrolle. Jeder Eimer bekommt
-          eine Nummer. Aus: gezählt wird nach Anzahl und Nennwert. Gläser zählen immer nach Nennwert.
-        </p>
-      </div>
-      <Switch
-        checked={an}
-        label="Eimer einzeln wiegen"
-        onChange={() => {
-          const neu = !an;
-          starten(async () => {
-            setAnSofort(neu);
-            await setzen(erzeugnistyp.id, neu);
-          });
-        }}
-      />
-    </div>
-  );
-}
-
 // Abschnitt Warenwert am Ende der Karte: Schalter "Warenwert anzeigen" (gilt
 // für alle Erzeugnisse), darunter bei "an" die Preisliste.
 function WarenwertSchalter({
@@ -432,7 +397,7 @@ function PreisVerwaltung({ erzeugnistyp, speichern }: { erzeugnistyp: ErzeugnisS
 }
 
 // Einstellungen -> Lager, Teil Erzeugnisse: ein Reiter je Erzeugnis, darin
-// Sorten, Gebinde und (bei Honig oder Eimer-Gebinden) "Eimer einzeln wiegen".
+// Sorten und Gebinde je Erzeugnis, dazu der Warenwert.
 // Gebucht wird weiter im Lager.
 export function ErzeugnisStammdaten({
   erzeugnisse,
@@ -440,7 +405,6 @@ export function ErzeugnisStammdaten({
   gebindeLoeschen,
   sorteAnlegen,
   sorteLoeschen,
-  eimerEinzelnSetzen,
   warenwert,
   warenwertSetzen,
   preiseSpeichern,
@@ -450,7 +414,6 @@ export function ErzeugnisStammdaten({
   gebindeLoeschen: LoeschenAktion;
   sorteAnlegen: StammdatenAktion;
   sorteLoeschen: LoeschenAktion;
-  eimerEinzelnSetzen: (erzeugnistypId: string, an: boolean) => Promise<void>;
   warenwert: boolean;
   warenwertSetzen: (an: boolean) => Promise<void>;
   preiseSpeichern: StammdatenAktion;
@@ -486,9 +449,6 @@ export function ErzeugnisStammdaten({
       <div className="rounded-xl border border-border">
         <SortenVerwaltung key={`s-${typ.id}`} erzeugnistyp={typ} anlegen={sorteAnlegen} loeschen={sorteLoeschen} />
         <GebindeVerwaltung key={`g-${typ.id}`} erzeugnistyp={typ} anlegen={gebindeAnlegen} loeschen={gebindeLoeschen} />
-        {(istHonig(typ) || typ.gebinde.some((gebinde) => istEimerGebinde(gebinde.name))) && (
-          <EimerSchalter key={`e-${typ.id}`} erzeugnistyp={typ} setzen={eimerEinzelnSetzen} />
-        )}
         <WarenwertSchalter an={warenwert} setzen={warenwertSetzen}>
           <PreisVerwaltung key={`p-${typ.id}`} erzeugnistyp={typ} speichern={preiseSpeichern} />
         </WarenwertSchalter>

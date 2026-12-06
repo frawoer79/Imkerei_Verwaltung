@@ -1,8 +1,7 @@
 import { notFound } from "next/navigation";
 import { aktuellesKonto } from "@/lib/konto";
-import { NUTZER_PASSWORT_MINDESTLAENGE } from "@/lib/nutzer";
 import { Card } from "@/components/ui";
-import { PasswortAendernFormular } from "@/components/helfer-formulare";
+import { PasswortAendernFormular } from "@/components/passwort-aendern-formular";
 import { SeitenNavigation } from "@/components/seiten-navigation";
 
 // Helfer ändern hier ihr Passwort. Mit Startpasswort vom Admin führt proxy.ts
@@ -25,7 +24,7 @@ export default async function PasswortPage() {
         </p>
       </div>
       <Card>
-        <PasswortAendernFormular erzwungen={konto.passwortAendern} mindestlaenge={NUTZER_PASSWORT_MINDESTLAENGE} />
+        <PasswortAendernFormular erzwungen={konto.passwortAendern} benutzername={konto.name} />
       </Card>
     </div>
   );

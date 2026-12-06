@@ -8,6 +8,7 @@ import { entschluesseln } from "@/lib/geheim";
 import { DEMO_MAIL_MELDUNG, istDemo } from "@/lib/demo";
 import { zuchtkartenPdfErzeugen } from "@/lib/zuchtkarte-druck";
 import type { DokumentTyp } from "@/lib/dokumente-typen";
+import type { GespeicherteMailEinstellung } from "@/components/mail-einstellungen";
 
 // Versand von Dokumenten per E-Mail. Der Zugang zum Postausgangsserver (SMTP -
 // das Protokoll, mit dem Mailprogramme Nachrichten an den Mailanbieter
@@ -42,6 +43,25 @@ export async function mailKonfigLaden(client: Pick<PrismaClient, "mailEinstellun
     absender: eintrag.absender,
     getestetAm: eintrag.getestetAm,
     passwortLesbar: !eintrag.passwortVerschluesselt || passwort !== null,
+  };
+}
+
+// Gespeicherte Angaben für das Formular unter E-Mail-Versand, ohne Passwort.
+export async function mailEinstellungFuerFormular(
+  client: Pick<PrismaClient, "mailEinstellung"> = prisma,
+): Promise<GespeicherteMailEinstellung | null> {
+  const konfig = await mailKonfigLaden(client);
+  if (!konfig) return null;
+  return {
+    host: konfig.host,
+    port: konfig.port,
+    benutzer: konfig.benutzer,
+    absender: konfig.absender,
+    passwortGespeichert: konfig.passwort !== null || !konfig.passwortLesbar,
+    passwortLesbar: konfig.passwortLesbar,
+    getestetAm: konfig.getestetAm
+      ? konfig.getestetAm.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Europe/Berlin" })
+      : null,
   };
 }
 

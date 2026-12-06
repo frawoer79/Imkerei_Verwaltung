@@ -3,7 +3,8 @@ import type { NextRequest } from "next/server";
 import { ADMIN_KONTO, SITZUNGS_COOKIE_NAME, sitzungAusWert, testerSitzungGueltig } from "@/lib/anmeldung";
 import { basisPrisma } from "@/lib/datenbank";
 import { aktivitaetVermerken, DEMO_GESPERRTE_SEITEN, istDemo, istDemoPlatz, platzAbgelaufen } from "@/lib/demo";
-import { einrichtungNoetig } from "@/lib/hauptzugang";
+import { adminSitzungGueltig, einrichtungNoetig } from "@/lib/hauptzugang";
+import { emailPflichtOffen, KONTO_EMAIL_PFAD } from "@/lib/konto-email-pflicht";
 import { nutzerIdAusKonto, nutzerSitzungGueltig, PASSWORT_SEITE } from "@/lib/nutzer";
 
 // Ohne gültige Sitzung öffentlich erreichbar: die Login-Seite selbst (sonst
@@ -45,7 +46,8 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith("/icons/") ||
     pathname.startsWith("/kalender/") ||
     pathname.startsWith("/einladung/") ||
-    pathname.startsWith("/passwort-vergessen/")
+    pathname.startsWith("/passwort-vergessen/") ||
+    pathname.startsWith("/email-bestaetigen/")
   ) {
     return NextResponse.next();
   }
@@ -71,17 +73,24 @@ export async function proxy(request: NextRequest) {
         })
       : null;
   const angemeldet =
-    konto === ADMIN_KONTO ||
-    (sitzung !== null &&
-      (nutzerId
+    sitzung !== null &&
+    (konto === ADMIN_KONTO
+      ? await adminSitzungGueltig(sitzung.ausgestelltAm)
+      : nutzerId
         ? nutzerSitzungGueltig(helfer, sitzung.ausgestelltAm)
-        : await testzugangAktiv(sitzung.konto, sitzung.ausgestelltAm)));
+        : await testzugangAktiv(sitzung.konto, sitzung.ausgestelltAm));
   if (!angemeldet) {
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("weiter", pathname);
     const antwort = NextResponse.redirect(loginUrl);
     if (konto !== null) antwort.cookies.delete(SITZUNGS_COOKIE_NAME);
     return antwort;
+  }
+
+  // Admin ohne eingerichteten E-Mail-Versand oder ohne bestätigte
+  // Konto-E-Mail: erst das, sonst nichts (lib/konto-email-pflicht.ts).
+  if (konto === ADMIN_KONTO && pathname !== KONTO_EMAIL_PFAD && (await emailPflichtOffen())) {
+    return NextResponse.redirect(new URL(KONTO_EMAIL_PFAD, request.url));
   }
 
   if (helfer) {

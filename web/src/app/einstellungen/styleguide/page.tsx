@@ -22,6 +22,7 @@ import { ZahlStepper } from "@/components/zahl-stepper";
 import { WabenAenderungFelder } from "@/components/waben-aenderung-felder";
 import { WabenStartFelder } from "@/components/waben-start-felder";
 import { VerkaufFelder } from "@/components/verkauf-felder";
+import { EtikettVorschau } from "@/components/etikett-fenster";
 import { BEURTEILUNGS_KRITERIEN, GESAMTEINDRUCK_KRITERIUM } from "@/components/stockkarten-eintrag-felder";
 import { ChipBeispiel, FarbFeld, SchalterBeispiel, SortierBeispiel } from "./beispiele";
 
@@ -392,7 +393,32 @@ export default async function StyleguidePage() {
             <SortierBeispiel />
             <Quelle>
               {"<SortierWahl>"} „Sortieren nach“ über einer Liste, Wahl je Gerät merken (z. B. lib/lager-ordnung.ts).{" "}
-              {"<Zwischenkopf>"} Gruppe in einer umrandeten Liste mit Summe rechts (Lager → Erzeugnisse).
+              {"<Zwischenkopf>"} Gruppe in einer umrandeten Liste mit Summe rechts (Lager → Erzeugnisse).{" "}
+              {"<AnsichtUmschalter>"} (ansicht-umschalter.tsx) Liste oder Kacheln, als Cookie gemerkt (Königinnen, Lager →
+              Erzeugnisse ab Tablet-Breite).
+            </Quelle>
+          </div>
+          <div>
+            <EtikettVorschau
+              inhalt={{
+                titel: "Waldhonig",
+                zeilen: [
+                  { name: "Kennung", wert: "WAL-2026-002" },
+                  { name: "Zustand", wert: "unbearbeitet" },
+                  { name: "Gewicht", wert: "12,0 kg" },
+                  { name: "Schleuderdatum", wert: "14.07.2026" },
+                  { name: "Stand", wert: "Bergwiese" },
+                ],
+                code: "lager-e.beispiel",
+              }}
+              breite={100}
+              hoehe={50}
+            />
+            <Quelle>
+              {"<EtikettVorschau>"} (etikett-fenster.tsx) Etikett für Eimer und Hobbocks im Kleinen, immer weiß wie das
+              Papier. Felder, Größen und QR-Inhalt in lib/etikett.ts, PDF in lib/etikett-pdf.tsx.{" "}
+              {"<BogenPlatzWahl>"} (etikett-fenster.tsx) A4-Bogen mit 8 Plätzen, angetippte sind schon weg.{" "}
+              {"<Zaehler>"} (zaehler.tsx) Stückzahl mit − und + in den Lager-Fenstern.
             </Quelle>
           </div>
           <div>

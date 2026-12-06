@@ -610,11 +610,18 @@ enum VarroaZaehlweise {
 enum FuetterungsArt {
   INVERTZUCKERSIRUP
   WEIZENSIRUP
+  ZUCKERWASSER_07_1
   ZUCKERWASSER_1_1
   ZUCKERWASSER_3_2
+  ZUCKERWASSER_2_1
   FUTTERTEIG
   EIWEISSFUTTERTEIG
   SONSTIGE
+}
+
+enum FuetterungsEinheit {
+  KG
+  LITER
 }
 
 /// Wie das Gewicht ermittelt wurde: nur eine Seite angehoben (Schätzung)
@@ -708,7 +715,9 @@ model StockkartenEintrag {
 
   // --- Fütterung / Gewicht -------------------------------------------------
   fuetterungArt     FuetterungsArt?
-  fuetterungMengeKg Float?
+  /// In fuetterungEinheit. Bei Zuckerwasser in KG die Zuckermenge (Trockenmasse).
+  fuetterungMenge   Float?
+  fuetterungEinheit FuetterungsEinheit?
   gewichtKg         Float? // manuell erfasstes Gewicht (unabhängig von einer Stockwaage)
   wiegemethode      Wiegemethode?
 
@@ -1306,6 +1315,10 @@ model Eimer {
   erzeugnistypId String
   erzeugnistyp   Erzeugnistyp @relation(fields: [erzeugnistypId], references: [id], onDelete: Cascade)
   nummer         Int
+  /// Lesbare, eindeutige Kennung wie "FRÜ-2026-003": Sortenkürzel,
+  /// Einlagerjahr, laufende Nummer je Kürzel und Jahr (lib/eimer-kennung.ts).
+  /// Leer nur bei Eimern von vor der Einführung, bis die App sie nachträgt.
+  kennung        String?      @unique
 
   createdAt DateTime @default(now())
 
@@ -1722,7 +1735,30 @@ model Lagereinstellung {
   /// Warenwert im Lager zeigen (Preise je Einheit/Gebinde, Wert je Posten).
   /// Aus = wie bisher, gespeicherte Preise bleiben erhalten.
   warenwert Boolean  @default(false)
+  /// Etiketten für Gebinde: zuletzt gewählte Felder (Komma-Liste, Schlüssel
+  /// siehe web/src/lib/etikett.ts) und Größe. Leer = Standard.
+  etikettFelder String?
+  etikettFormat String?
   updatedAt DateTime @updatedAt
+}
+
+/// Ein erstelltes Etikett für ein Gebinde im Lager (Eimer, Hobbock, ...).
+/// Gespeichert wird der fertige Inhalt, so wie er gedruckt wurde - unter
+/// Dokumente -> Etiketten lassen sich Etiketten später (nochmal) drucken,
+/// auch zusammen auf einem angefangenen Bogen. Am Bestand ändert es nichts.
+model Etikett {
+  id     String  @id @default(cuid())
+  titel  String
+  /// Zeilen als [{ name, wert }], siehe web/src/lib/etikett.ts.
+  zeilen Json
+  /// Kennung im QR-Code (lager-e.../lager-p...), leer = ohne QR-Code.
+  code   String?
+  /// Gebinde in Kurzform für die Liste, z.B. "Eimer 12,5 kg".
+  gebinde String?
+
+  erstelltAm DateTime  @default(now())
+  /// Zuletzt gedruckt, leer = noch nie.
+  gedrucktAm DateTime?
 }
 
 /// Welche Bereiche der App ausgeblendet sind (Einstellungen -> Bereiche).
@@ -1744,6 +1780,30 @@ model Hauptzugang {
   benutzername String
   passwortHash String
   erstelltAm   DateTime @default(now())
+  /// Sitzungs-Cookies des Admins, die vor diesem Zeitpunkt ausgestellt
+  /// wurden, gelten nicht mehr (gesetzt beim Ändern des Passworts).
+  sitzungenGueltigAb DateTime?
+  /// Wann der Admin sein Passwort zuletzt in der App geändert hat. Auf einer
+  /// Instanz mit ANMELDUNG_PASSWORT gilt danach dieses statt der Umgebungsvariable.
+  passwortGeaendertAm DateTime?
+  /// "Passwort vergessen" für den Admin: Link an die E-Mail unter
+  /// Einstellungen -> Bienenhalter. Nur der SHA-256-Wert liegt hier, gilt bis
+  /// `resetGueltigBis`, einmal. Auf einer Instanz mit ANMELDUNG_PASSWORT kann
+  /// die Zeile nur dafür existieren, dann mit leerem passwortHash.
+  resetTokenHash      String?
+  resetGueltigBis     DateTime?
+  resetAngefordertAm  DateTime?
+  /// Konto-E-Mail des Admins: dorthin gehen "Passwort vergessen" und
+  /// Sicherheitshinweise. Gilt erst, wenn sie per Code bestätigt ist.
+  email               String?
+  emailBestaetigtAm   DateTime?
+  /// Neue Adresse, solange der Code dafür noch nicht eingegeben ist. Bis dahin
+  /// gilt die bisherige.
+  emailNeu            String?
+  emailCodeHash       String?
+  emailCodeGueltigBis DateTime?
+  emailCodeVersuche   Int       @default(0)
+  emailCodeGesendetAm DateTime?
 }
 
 /// Stufe eines Helfer-Zugangs (Einstellungen -> Helfer).
@@ -1785,6 +1845,11 @@ model Nutzer {
   /// Link selbst steht nur in der Mail. Gilt bis `resetGueltigBis`, einmal.
   resetTokenHash     String?     @unique
   resetGueltigBis    DateTime?
+  /// Erst wenn der Helfer den Link in der Bestätigungsmail geöffnet hat,
+  /// gehen "Passwort vergessen"-Links an diese Adresse.
+  emailBestaetigtAm    DateTime?
+  emailTokenHash       String?     @unique
+  emailTokenGueltigBis DateTime?
   /// Wann zuletzt ein Link angefordert wurde, gegen Mailflut.
   resetAngefordertAm DateTime?
 }

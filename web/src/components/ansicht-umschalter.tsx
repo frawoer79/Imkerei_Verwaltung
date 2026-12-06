@@ -11,10 +11,17 @@ const OPTIONEN: { wert: Ansicht; label: string; Icon: typeof IconListe }[] = [
   { wert: "kacheln", label: "Kacheln", Icon: IconKacheln },
 ];
 
-// Schaltet die Königinnen-Übersicht zwischen Liste und Kacheln um. Die Wahl
-// speichert der Server als Cookie, damit die Seite beim nächsten Öffnen gleich
-// in der gewählten Ansicht kommt (kein kurzes Aufblitzen der anderen).
-export function AnsichtUmschalter({ ansicht }: { ansicht: Ansicht }) {
+// Schaltet eine Übersicht zwischen Liste und Kacheln um (Königinnen, Lager ->
+// Erzeugnisse). Die Wahl speichert der Server als Cookie (`setzen`), damit die
+// Seite beim nächsten Öffnen gleich in der gewählten Ansicht kommt (kein
+// kurzes Aufblitzen der anderen).
+export function AnsichtUmschalter({
+  ansicht,
+  setzen = koeniginnenAnsichtSetzen,
+}: {
+  ansicht: Ansicht;
+  setzen?: (wert: Ansicht) => Promise<void>;
+}) {
   const [anzeige, setAnzeige] = useOptimistic(ansicht);
   const [, startTransition] = useTransition();
 
@@ -22,7 +29,7 @@ export function AnsichtUmschalter({ ansicht }: { ansicht: Ansicht }) {
     if (wert === anzeige) return;
     startTransition(async () => {
       setAnzeige(wert);
-      await koeniginnenAnsichtSetzen(wert);
+      await setzen(wert);
     });
   }
 
