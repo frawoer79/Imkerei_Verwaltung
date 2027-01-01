@@ -14,6 +14,13 @@ So sieht ein Abschnitt aus:
 
 Neue Abschnitte kommen oben hin.
 
+## Unveröffentlicht
+
+- Bienenstand: Ohne Velutina-Status nutzt die Karte am PC die ganze Breite und ist höher. Bisher blieb links ein leeres Feld.
+- Bienenstand: Unter der kleinen Karte steht jetzt ein Link zur Karte mit allen Ständen. Bisher sah der Hinweis nur so aus.
+- Sicherheitsupdates für zwei Hilfspakete (cross-spawn und semver).
+- Danke an Patrick Dathe für alle drei Änderungen.
+
 ## 1.3.0 (Sicherheitsupdate)
 
 - **Vor dem Update wichtig:** Nach dem Update fragt die App den Admin einmal nach dem E-Mail-Versand (mit Testmail) und nach einer eigenen Konto-E-Mail, die per Code bestätigt wird. Erst danach geht es weiter. Halte die Zugangsdaten deines Mailservers bereit. Ohne Mail hilft im Notfall weiter `scripts/hauptzugang-zuruecksetzen.mjs`.
